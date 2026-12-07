@@ -6,7 +6,7 @@ import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
-import { getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
+import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
 import { saveManager } from '../storage/SaveManager';
 import type { GameModeId, HudSnapshot, MatchSummary, QualityTier, SwordElement } from '../types';
 import { AIController, type GroundLootView } from './AIController';
@@ -88,6 +88,17 @@ export class BattleScene extends Phaser.Scene {
   private centerBagua!: Phaser.GameObjects.Image;
   private edgeIndicators!: Phaser.GameObjects.Graphics;
 
+  // Live lobby showcase visuals
+  private lobbyBody: Phaser.GameObjects.Image | null = null;
+  private lobbyAura: Phaser.GameObjects.Image | null = null;
+  private lobbySwords: Array<{
+    sprite: Phaser.GameObjects.Image;
+    ring: number;
+    baseAngle: number;
+    radius: number;
+  }> = [];
+  private lobbyPhase = 0;
+
   // Timers & counters
   private nextLootId = 1;
   private nextLandmarkId = 1;
@@ -139,15 +150,16 @@ export class BattleScene extends Phaser.Scene {
       gameBridge.on('selectTalent', (id) => this.handleTalentPicked(id)),
       gameBridge.on('setPaused', (p) => this.setMatchPaused(p)),
       gameBridge.on('quitMatch', () => this.stopMatchToMenu()),
+      gameBridge.on('previewCharacter', (charId) => {
+        if (!this.matchRunning) this.setupLobbyShowcase(charId);
+      }),
       gameBridge.on('skillDash', () => this.handlePlayerDash()),
       gameBridge.on('skillBurst', () => this.handlePlayerBurst()),
       gameBridge.on('skillShield', () => this.handlePlayerShield())
     );
 
-    // Demo idle camera showcase on home screen
-    this.cameras.main.centerOn(0, 0);
-    this.cameras.main.setZoom(0.9);
-    this.drawArenaBoundaries();
+    // Live Xianxia sword-array showcase behind home screen
+    this.setupLobbyShowcase(saveManager.get().selectedCharacterId);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       for (const unsub of this.unsubscribers) unsub();
@@ -180,8 +192,96 @@ export class BattleScene extends Phaser.Scene {
     this.edgeIndicators.clear();
   }
 
+  private clearLobbyShowcase(): void {
+    this.lobbyBody?.destroy();
+    this.lobbyBody = null;
+    this.lobbyAura?.destroy();
+    this.lobbyAura = null;
+    for (const s of this.lobbySwords) s.sprite.destroy();
+    this.lobbySwords = [];
+  }
+
+  private setupLobbyShowcase(characterId: string): void {
+    this.clearLobbyShowcase();
+    const char = getCharacterById(characterId);
+
+    // Position camera so the showcase sits cleanly in the open middle-upper stage above the home bottom deck
+    this.cameras.main.stopFollow();
+    this.cameras.main.setZoom(0.94);
+    this.cameras.main.centerOn(0, 62);
+
+    this.centerBagua.setAlpha(0.18).setTint(char.primaryInt);
+    this.arenaOverlay.clear();
+
+    this.lobbyAura = this.add
+      .image(0, 0, 'formation_bagua')
+      .setDepth(4)
+      .setScale(0.98)
+      .setAlpha(0.45)
+      .setTint(char.primaryInt);
+
+    this.lobbyBody = this.add
+      .image(0, 0, getCultivatorTextureKey(char.id))
+      .setDepth(12)
+      .setScale(0.82);
+
+    const specialEl: SwordElement = char.elementBonus?.element ?? 'standard';
+    const innerCount = 8;
+    const outerCount = 14;
+
+    for (let i = 0; i < innerCount; i++) {
+      const q: QualityTier = i % 2 === 0 ? 3 : 2;
+      const el: SwordElement = i % 2 === 0 ? specialEl : 'standard';
+      const sprite = this.add
+        .image(0, 0, getSwordTextureKey(q, el))
+        .setDepth(10)
+        .setScale(0.48 * getQuality(q).scale);
+      this.lobbySwords.push({
+        sprite,
+        ring: 0,
+        baseAngle: (i / innerCount) * Math.PI * 2,
+        radius: 74,
+      });
+    }
+
+    for (let i = 0; i < outerCount; i++) {
+      const q: QualityTier = i % 5 === 0 ? 6 : i % 2 === 0 ? 4 : 1;
+      const el: SwordElement = i % 3 === 0 ? specialEl : 'standard';
+      const sprite = this.add
+        .image(0, 0, getSwordTextureKey(q, el))
+        .setDepth(11)
+        .setScale(0.46 * getQuality(q).scale);
+      this.lobbySwords.push({
+        sprite,
+        ring: 1,
+        baseAngle: (i / outerCount) * Math.PI * 2,
+        radius: 122,
+      });
+    }
+  }
+
+  private stepLobbyShowcase(dt: number): void {
+    this.lobbyPhase += dt * 1.15;
+    if (this.lobbyAura) {
+      this.lobbyAura.rotation += dt * 0.35;
+    }
+    if (this.lobbyBody) {
+      this.lobbyBody.y = Math.sin(this.lobbyPhase * 1.5) * 4;
+    }
+    for (const s of this.lobbySwords) {
+      const dir = s.ring === 0 ? 1 : -1;
+      const spd = s.ring === 0 ? 1.1 : 0.72;
+      const angle = s.baseAngle + this.lobbyPhase * dir * spd;
+      const x = Math.cos(angle) * s.radius;
+      const y = Math.sin(angle) * s.radius + Math.sin(this.lobbyPhase * 1.5) * 3;
+      s.sprite.setPosition(x, y);
+      s.sprite.rotation = angle + (dir === 1 ? Math.PI : 0);
+    }
+  }
+
   public startMatch(payload: StartMatchPayload): void {
     soundEngine.unlock();
+    this.clearLobbyShowcase();
     this.clearWorld();
 
     this.mode = payload.mode;
@@ -374,10 +474,7 @@ export class BattleScene extends Phaser.Scene {
     this.waitingForTalent = false;
     this.joystick?.setEnabled(false);
     this.clearWorld();
-    this.cameras.main.stopFollow();
-    this.cameras.main.centerOn(0, 0);
-    this.cameras.main.setZoom(0.9);
-    this.drawArenaBoundaries();
+    this.setupLobbyShowcase(saveManager.get().selectedCharacterId);
   }
 
   private handleTalentPicked(talentId: string): void {
@@ -439,7 +536,12 @@ export class BattleScene extends Phaser.Scene {
     const dt = Math.min(0.05, deltaMs / 1000);
     this.centerBagua.rotation += dt * 0.06;
 
-    if (!this.matchRunning || this.matchPaused) {
+    if (!this.matchRunning) {
+      this.stepLobbyShowcase(dt);
+      return;
+    }
+
+    if (this.matchPaused) {
       return;
     }
 
