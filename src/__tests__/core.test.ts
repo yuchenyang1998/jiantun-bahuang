@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { getRealmByPower } from '../config/realms';
+import { rollTalentChoices } from '../config/talents';
+import { resolvePairCombat, type CombatantView, type CombatStepResult } from '../game/CombatResolver';
+import { SpatialGrid } from '../game/SpatialGrid';
+import { SwordFormation, type SwordStatModifiers } from '../game/SwordFormation';
+
+const defaultMods: SwordStatModifiers = {
+  atkMult: 1,
+  durabilityMult: 1,
+  radiusMult: 1,
+  synthesisThresholdReduction: 0,
+  maxVisualSwords: 60,
+};
+
+function makeCombatant(id: string, x: number, y: number, overrides: Partial<CombatantView> = {}): CombatantView {
+  const formation = new SwordFormation();
+  return {
+    id,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    hp: 120,
+    maxHp: 120,
+    alive: true,
+    orbitSpeed: 2.3,
+    radiusMult: 1,
+    dashing: false,
+    burstActive: false,
+    shieldActive: false,
+    formation,
+    giantKillerBonus: 0,
+    thunderBonus: 0,
+    iceBonus: 0,
+    fireBonus: 0,
+    vampireBonus: 0,
+    isPlayer: id === 'player',
+    applyChill: () => {},
+    healHp(amount: number) {
+      this.hp = Math.min(this.maxHp, this.hp + amount);
+    },
+    applyKnockback: () => {},
+    ...overrides,
+  };
+}
+
+describe('SwordFormation', () => {
+  it('arranges swords into multiple concentric rings as count grows', () => {
+    const f = new SwordFormation();
+    for (let i = 0; i < 16; i++) {
+      f.addSword(0, 'standard', defaultMods);
+    }
+    const ringIndices = new Set(f.swords.map((s) => s.ringIndex));
+    expect(ringIndices.size).toBeGreaterThanOrEqual(2);
+    expect(f.outerRadius).toBeGreaterThan(80);
+  });
+
+  it('auto-synthesizes 4 lower-tier swords into higher-tier once density threshold is met', () => {
+    const f = new SwordFormation();
+    let synthesizedCount = 0;
+    for (let i = 0; i < 24; i++) {
+      const res = f.addSword(0, 'standard', defaultMods);
+      synthesizedCount += res.synthesized.length;
+    }
+    expect(synthesizedCount).toBeGreaterThan(0);
+    expect(f.swords.some((s) => s.quality >= 1)).toBe(true);
+  });
+
+  it('caps visual sword count while preserving logical sword growth at huge counts', () => {
+    const f = new SwordFormation();
+    const tightMods: SwordStatModifiers = { ...defaultMods, maxVisualSwords: 40 };
+    for (let i = 0; i < 260; i++) {
+      f.addSword(6, 'standard', tightMods);
+    }
+    expect(f.swords.length).toBeLessThanOrEqual(40);
+    expect(f.totalLogicalSwords).toBe(260);
+    expect(f.totalPower).toBeGreaterThan(200000);
+  });
+});
+
+describe('CombatResolver', () => {
+  it('resolves sword clashes and damages durability without instant stat-check wipes', () => {
+    const a = makeCombatant('player', 0, 0);
+    const b = makeCombatant('enemy', 100, 0);
+    a.formation.addSword(1, 'standard', defaultMods);
+    b.formation.addSword(1, 'standard', defaultMods);
+    // Align facing swords directly at midpoint (50, 0)
+    a.formation.swords[0].angle = 0;
+    a.formation.swords[0].radius = 50;
+    b.formation.swords[0].angle = Math.PI;
+    b.formation.swords[0].radius = 50;
+
+    const result: CombatStepResult = { fx: [], kills: [] };
+    resolvePairCombat(a, b, result);
+
+    expect(result.fx.some((e) => e.type === 'clash')).toBe(true);
+    expect(a.formation.swords[0].durability).toBeLessThan(a.formation.swords[0].maxDurability);
+    expect(b.formation.swords[0].durability).toBeLessThan(b.formation.swords[0].maxDurability);
+  });
+
+  it('allows exposed cultivator (0 swords) to take direct body damage and be defeated', () => {
+    const a = makeCombatant('player', 0, 0);
+    const b = makeCombatant('enemy', 54, 0, { hp: 20, maxHp: 100 });
+    a.formation.addSword(4, 'fire', defaultMods);
+    a.formation.swords[0].angle = 0;
+    a.formation.swords[0].radius = 54;
+
+    const result: CombatStepResult = { fx: [], kills: [] };
+    resolvePairCombat(a, b, result);
+
+    expect(b.alive).toBe(false);
+    expect(result.kills.length).toBe(1);
+    expect(result.kills[0].killer.id).toBe('player');
+  });
+
+  it('applies ice chill effect on contact', () => {
+    let chilled = 0;
+    const a = makeCombatant('player', 0, 0);
+    const b = makeCombatant('enemy', 100, 0, {
+      applyChill: (d) => {
+        chilled = d;
+      },
+    });
+    a.formation.addSword(2, 'ice', defaultMods);
+    b.formation.addSword(1, 'standard', defaultMods);
+    a.formation.swords[0].angle = 0;
+    a.formation.swords[0].radius = 50;
+    b.formation.swords[0].angle = Math.PI;
+    b.formation.swords[0].radius = 50;
+
+    const result: CombatStepResult = { fx: [], kills: [] };
+    resolvePairCombat(a, b, result);
+    expect(chilled).toBeGreaterThan(0);
+  });
+});
+
+describe('SpatialGrid & Progression', () => {
+  it('queries items accurately across spatial cells', () => {
+    const grid = new SpatialGrid<{ id: number; x: number; y: number }>(100);
+    grid.insert({ id: 1, x: 10, y: 10 });
+    grid.insert({ id: 2, x: 95, y: 15 });
+    grid.insert({ id: 3, x: 400, y: 400 });
+
+    const hits = grid.queryRadius(20, 20, 100);
+    expect(hits.map((h) => h.id).sort()).toEqual([1, 2]);
+  });
+
+  it('maps combat power to cultivation realms and rolls distinct talents', () => {
+    expect(getRealmByPower(0).name).toBe('炼气期');
+    expect(getRealmByPower(600).name).toBe('金丹期');
+    expect(getRealmByPower(17000).name).toBe('大乘期');
+
+    const picks = rollTalentChoices({}, 3, 2);
+    expect(picks.length).toBe(3);
+    expect(new Set(picks.map((p) => p.id)).size).toBe(3);
+  });
+});

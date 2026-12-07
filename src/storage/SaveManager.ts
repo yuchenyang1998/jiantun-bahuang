@@ -1,0 +1,213 @@
+import { ACHIEVEMENTS, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import type {
+  AchievementConfig,
+  GameModeId,
+  MetaUpgradeConfig,
+  PlayerSettings,
+  QualityTier,
+  SaveData,
+  SwordElement,
+} from '../types';
+
+const STORAGE_KEY = 'jiantun_bahuang_save_v1';
+
+export function createDefaultSave(): SaveData {
+  return {
+    version: 1,
+    spiritStones: 60,
+    selectedCharacterId: 'lin_qingxuan',
+    selectedModeId: 'survival',
+    unlockedCharacters: ['lin_qingxuan'],
+    metaUpgrades: {
+      initSwords: 0,
+      maxHp: 0,
+      orbitSpeed: 0,
+      magnet: 0,
+      stoneGain: 0,
+    },
+    discoveredQualities: [0, 1],
+    discoveredElements: ['standard'],
+    unlockedAchievements: [],
+    records: {
+      survival: { bestPower: 0, bestKills: 0, bestSurvivalSec: 0, wins: 0, gamesPlayed: 0 },
+      endless: { bestPower: 0, bestKills: 0, bestSurvivalSec: 0, wins: 0, gamesPlayed: 0 },
+    },
+    totalKills: 0,
+    totalSwordsDevoured: 0,
+    highestRealmIndex: 0,
+    settings: {
+      soundEnabled: true,
+      volume: 0.72,
+      vibration: true,
+      graphics: 'auto',
+      joystickMode: 'floating',
+      showDamageNumbers: true,
+    },
+  };
+}
+
+class SaveManagerImpl {
+  private data: SaveData;
+
+  constructor() {
+    this.data = this.load();
+  }
+
+  private load(): SaveData {
+    const fallback = createDefaultSave();
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return fallback;
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Partial<SaveData>;
+      return {
+        ...fallback,
+        ...parsed,
+        metaUpgrades: { ...fallback.metaUpgrades, ...(parsed.metaUpgrades ?? {}) },
+        records: {
+          survival: { ...fallback.records.survival, ...(parsed.records?.survival ?? {}) },
+          endless: { ...fallback.records.endless, ...(parsed.records?.endless ?? {}) },
+        },
+        settings: { ...fallback.settings, ...(parsed.settings ?? {}) },
+        unlockedCharacters: Array.from(new Set(['lin_qingxuan', ...(parsed.unlockedCharacters ?? [])])),
+        discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
+        discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
+        unlockedAchievements: Array.from(new Set(parsed.unlockedAchievements ?? [])),
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  public get(): SaveData {
+    return this.data;
+  }
+
+  public save(): void {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+      }
+    } catch {
+      // Ignore quota / private mode errors gracefully
+    }
+  }
+
+  public selectCharacter(characterId: string): void {
+    if (this.data.unlockedCharacters.includes(characterId)) {
+      this.data.selectedCharacterId = characterId;
+      this.save();
+    }
+  }
+
+  public selectMode(modeId: GameModeId): void {
+    this.data.selectedModeId = modeId;
+    this.save();
+  }
+
+  public unlockCharacter(characterId: string, cost: number): boolean {
+    if (this.data.unlockedCharacters.includes(characterId)) return true;
+    if (this.data.spiritStones < cost) return false;
+    this.data.spiritStones -= cost;
+    this.data.unlockedCharacters.push(characterId);
+    this.data.selectedCharacterId = characterId;
+    this.save();
+    return true;
+  }
+
+  public buyMetaUpgrade(id: MetaUpgradeConfig['id']): boolean {
+    const cfg = META_UPGRADES.find((u) => u.id === id);
+    if (!cfg) return false;
+    const lv = this.data.metaUpgrades[id] ?? 0;
+    if (lv >= cfg.maxLevel) return false;
+    const cost = getMetaUpgradeCost(cfg, lv);
+    if (this.data.spiritStones < cost) return false;
+    this.data.spiritStones -= cost;
+    this.data.metaUpgrades[id] = lv + 1;
+    this.save();
+    return true;
+  }
+
+  public updateSettings(patch: Partial<PlayerSettings>): void {
+    this.data.settings = { ...this.data.settings, ...patch };
+    this.save();
+  }
+
+  public recordDiscovery(quality: QualityTier, element: SwordElement): void {
+    let changed = false;
+    if (!this.data.discoveredQualities.includes(quality)) {
+      this.data.discoveredQualities.push(quality);
+      changed = true;
+    }
+    if (!this.data.discoveredElements.includes(element)) {
+      this.data.discoveredElements.push(element);
+      changed = true;
+    }
+    if (changed) this.save();
+  }
+
+  public recordMatchResult(params: {
+    mode: GameModeId;
+    victory: boolean;
+    rank: number;
+    peakPower: number;
+    kills: number;
+    swordsDevoured: number;
+    survivalSec: number;
+    realmIndex: number;
+  }): { earnedStones: number; newAchievements: AchievementConfig[] } {
+    const rec = this.data.records[params.mode];
+    rec.gamesPlayed += 1;
+    if (params.victory) rec.wins += 1;
+    rec.bestPower = Math.max(rec.bestPower, Math.round(params.peakPower));
+    rec.bestKills = Math.max(rec.bestKills, params.kills);
+    rec.bestSurvivalSec = Math.max(rec.bestSurvivalSec, Math.round(params.survivalSec));
+
+    this.data.totalKills += params.kills;
+    this.data.totalSwordsDevoured += params.swordsDevoured;
+    this.data.highestRealmIndex = Math.max(this.data.highestRealmIndex, params.realmIndex);
+
+    const stoneGainBonus = 1 + (this.data.metaUpgrades.stoneGain ?? 0) * 0.12;
+    const rankBonus = params.victory ? 75 : Math.max(0, 45 - params.rank * 3);
+    const rawStones =
+      18 +
+      rankBonus +
+      params.kills * 14 +
+      Math.floor(params.peakPower / 180) +
+      Math.floor(params.survivalSec / 18);
+    let earnedStones = Math.round(rawStones * stoneGainBonus);
+
+    const newlyUnlocked: AchievementConfig[] = [];
+    const check = (id: string, condition: boolean) => {
+      if (!condition || this.data.unlockedAchievements.includes(id)) return;
+      const ach = ACHIEVEMENTS.find((a) => a.id === id);
+      if (ach) {
+        this.data.unlockedAchievements.push(id);
+        newlyUnlocked.push(ach);
+        earnedStones += ach.rewardStones;
+      }
+    };
+
+    check('first_blood', this.data.totalKills >= 1);
+    check('devour_100', this.data.totalSwordsDevoured >= 100);
+    check('devour_600', this.data.totalSwordsDevoured >= 600);
+    check('realm_jindan', this.data.highestRealmIndex >= 2);
+    check('realm_huashen', this.data.highestRealmIndex >= 4);
+    check('realm_dacheng', this.data.highestRealmIndex >= 6);
+    check('survival_win', params.mode === 'survival' && params.victory);
+    check('kill_streak_5', params.kills >= 5);
+    check('power_5000', params.peakPower >= 5000);
+    check('divine_sword', this.data.discoveredQualities.includes(6));
+
+    this.data.spiritStones += earnedStones;
+    this.save();
+    return { earnedStones, newAchievements: newlyUnlocked };
+  }
+
+  public resetAll(): void {
+    this.data = createDefaultSave();
+    this.save();
+  }
+}
+
+export const saveManager = new SaveManagerImpl();

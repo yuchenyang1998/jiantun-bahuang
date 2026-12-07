@@ -1,0 +1,255 @@
+export type QualityTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export type SwordElement = 'standard' | 'thunder' | 'ice' | 'fire' | 'vampire' | 'heavy';
+
+export type GameModeId = 'survival' | 'endless';
+
+export type GraphicsQuality = 'auto' | 'high' | 'medium' | 'low';
+
+export type JoystickMode = 'floating' | 'fixed';
+
+export type AIPersonality = 'gatherer' | 'hunter' | 'opportunist' | 'treasure' | 'balanced';
+
+export interface QualityConfig {
+  tier: QualityTier;
+  id: string;
+  name: string;
+  shortName: string;
+  colorHex: string;
+  colorInt: number;
+  glowHex: string;
+  glowInt: number;
+  coreHex: string;
+  atkMult: number;
+  durabilityMult: number;
+  powerValue: number;
+  scale: number;
+  spawnWeight: number;
+  trailAlpha: number;
+  lore: string;
+}
+
+export interface SwordTypeConfig {
+  id: SwordElement;
+  name: string;
+  shortName: string;
+  accentHex: string;
+  accentInt: number;
+  atkFactor: number;
+  durabilityFactor: number;
+  speedFactor: number;
+  dropWeight: number;
+  traitTitle: string;
+  traitDesc: string;
+  lore: string;
+}
+
+export interface RealmConfig {
+  index: number;
+  name: string;
+  title: string;
+  minPower: number;
+  colorHex: string;
+  colorInt: number;
+  maxHpBonus: number;
+  speedBonus: number;
+  orbitSpeedBonus: number;
+  auraRadius: number;
+  triggersTalent: boolean;
+}
+
+export interface CharacterConfig {
+  id: string;
+  name: string;
+  epithet: string;
+  desc: string;
+  passiveTitle: string;
+  passiveDesc: string;
+  primaryHex: string;
+  primaryInt: number;
+  accentHex: string;
+  accentInt: number;
+  robeHex: string;
+  cost: number;
+  baseHp: number;
+  baseSpeed: number;
+  baseOrbitSpeed: number;
+  magnetMult: number;
+  dashCooldownMult: number;
+  burstCooldownMult: number;
+  devourBonusRate: number;
+  startingSwords: Array<{ quality: QualityTier; element: SwordElement; count: number }>;
+  elementBonus?: {
+    element: SwordElement;
+    bonusAtkPct: number;
+  };
+}
+
+export type TalentRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export interface TalentConfig {
+  id: string;
+  name: string;
+  rarity: TalentRarity;
+  icon: string;
+  desc: string;
+  maxStacks: number;
+  applyKey:
+    | 'orbitSpeed'
+    | 'orbitRadius'
+    | 'swordAtk'
+    | 'swordDurability'
+    | 'moveSpeed'
+    | 'magnetRange'
+    | 'maxHp'
+    | 'dashCd'
+    | 'burstPower'
+    | 'vampireAura'
+    | 'thunderChain'
+    | 'iceChill'
+    | 'fireBurn'
+    | 'heavyGuard'
+    | 'synthesisBoost'
+    | 'devourFrenzy'
+    | 'giantKiller'
+    | 'spawnEliteSwords';
+  value: number;
+}
+
+export interface MetaUpgradeConfig {
+  id: 'initSwords' | 'maxHp' | 'orbitSpeed' | 'magnet' | 'stoneGain';
+  name: string;
+  desc: string;
+  maxLevel: number;
+  baseCost: number;
+  costStep: number;
+  perLevelLabel: string;
+}
+
+export interface AchievementConfig {
+  id: string;
+  name: string;
+  desc: string;
+  rewardStones: number;
+}
+
+export interface GameModeConfig {
+  id: GameModeId;
+  name: string;
+  subtitle: string;
+  durationHint: string;
+  desc: string;
+  mapRadius: number;
+  aiCount: number;
+  hasShrinkZone: boolean;
+  stoneMult: number;
+}
+
+export interface SwordData {
+  uid: number;
+  quality: QualityTier;
+  element: SwordElement;
+  atk: number;
+  durability: number;
+  maxDurability: number;
+  /** Logical sword stack count represented by this sprite (usually 1; >1 when condensed at high counts) */
+  stack: number;
+  ringIndex: number;
+  angle: number;
+  targetAngle: number;
+  radius: number;
+  hitFlash: number;
+  clashCooldown: number;
+  burnTimer: number;
+}
+
+export interface PlayerSettings {
+  soundEnabled: boolean;
+  volume: number;
+  vibration: boolean;
+  graphics: GraphicsQuality;
+  joystickMode: JoystickMode;
+  showDamageNumbers: boolean;
+}
+
+export interface ModeRecord {
+  bestPower: number;
+  bestKills: number;
+  bestSurvivalSec: number;
+  wins: number;
+  gamesPlayed: number;
+}
+
+export interface SaveData {
+  version: number;
+  spiritStones: number;
+  selectedCharacterId: string;
+  selectedModeId: GameModeId;
+  unlockedCharacters: string[];
+  metaUpgrades: Record<MetaUpgradeConfig['id'], number>;
+  discoveredQualities: number[];
+  discoveredElements: SwordElement[];
+  unlockedAchievements: string[];
+  records: Record<GameModeId, ModeRecord>;
+  totalKills: number;
+  totalSwordsDevoured: number;
+  highestRealmIndex: number;
+  settings: PlayerSettings;
+}
+
+export interface HudSnapshot {
+  mode: GameModeId;
+  power: number;
+  swordCount: number;
+  visualSwordCount: number;
+  hp: number;
+  maxHp: number;
+  realmName: string;
+  realmIndex: number;
+  realmColor: string;
+  nextRealmProgress: number;
+  aliveCount: number;
+  totalCount: number;
+  rank: number;
+  kills: number;
+  elapsedSec: number;
+  remainingSec: number | null;
+  safeZoneShrinking: boolean;
+  inDangerZone: boolean;
+  dashCdRatio: number;
+  burstCdRatio: number;
+  burstActive: boolean;
+  shieldActive: boolean;
+  shieldCdRatio: number;
+  fps: number;
+  qualityLevel: 'high' | 'medium' | 'low';
+  leaderboard: Array<{
+    id: string;
+    name: string;
+    power: number;
+    isPlayer: boolean;
+    realmShort: string;
+  }>;
+  activeEventBanner: { title: string; subtitle: string; color: string } | null;
+  topQualityTier: QualityTier;
+  talentsCount: number;
+}
+
+export interface MatchSummary {
+  mode: GameModeId;
+  victory: boolean;
+  rank: number;
+  totalCount: number;
+  power: number;
+  peakPower: number;
+  kills: number;
+  swordsDevoured: number;
+  peakSwords: number;
+  survivalSec: number;
+  realmIndex: number;
+  realmName: string;
+  earnedStones: number;
+  newAchievements: AchievementConfig[];
+  characterName: string;
+  killerName?: string;
+}

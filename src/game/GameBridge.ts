@@ -1,0 +1,61 @@
+import type { GameModeId, HudSnapshot, MatchSummary, TalentConfig } from '../types';
+
+export interface StartMatchPayload {
+  mode: GameModeId;
+  characterId: string;
+}
+
+export interface BreakthroughEventPayload {
+  realmName: string;
+  realmTitle: string;
+  realmColor: string;
+  choices: TalentConfig[];
+}
+
+export interface ToastEventPayload {
+  text: string;
+  subtext?: string;
+  accent?: string;
+}
+
+type ListenerMap = {
+  hud: (snapshot: HudSnapshot) => void;
+  breakthrough: (payload: BreakthroughEventPayload) => void;
+  toast: (payload: ToastEventPayload) => void;
+  matchEnd: (summary: MatchSummary) => void;
+  pausedChanged: (paused: boolean) => void;
+  startMatch: (payload: StartMatchPayload) => void;
+  selectTalent: (talentId: string) => void;
+  setPaused: (paused: boolean) => void;
+  quitMatch: () => void;
+  skillDash: () => void;
+  skillBurst: () => void;
+  skillShield: () => void;
+};
+
+class GameBridgeImpl {
+  private listeners = new Map<keyof ListenerMap, Set<(...args: never[]) => void>>();
+
+  public on<K extends keyof ListenerMap>(event: K, fn: ListenerMap[K]): () => void {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    const wrapped = fn as (...args: never[]) => void;
+    set.add(wrapped);
+    return () => {
+      set?.delete(wrapped);
+    };
+  }
+
+  public emit<K extends keyof ListenerMap>(event: K, ...args: Parameters<ListenerMap[K]>): void {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    for (const fn of set) {
+      (fn as (...a: Parameters<ListenerMap[K]>) => void)(...args);
+    }
+  }
+}
+
+export const gameBridge = new GameBridgeImpl();

@@ -1,0 +1,22 @@
+{
+  "name": "jiantun-bahuang",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《剑吞八荒》— 国风修仙飞剑环绕吞噬休闲竞技手游网页版",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "^3.88.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.9"
+  }
+}
