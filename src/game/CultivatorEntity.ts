@@ -109,6 +109,7 @@ export class CultivatorEntity implements CombatantView {
   public windBoostTimer = 0;
   public plazaBuffActive = false;
   public inSpring = false;
+  public compactMode = false;
   public springHealVfxCd = 0;
   public hitFlashTimer = 0;
   public isLeader = false;
@@ -279,6 +280,7 @@ export class CultivatorEntity implements CombatantView {
     const windFactor = this.windBoostTimer > 0 ? 1.32 : 1;
     const plazaFactor = this.plazaBuffActive ? 1.12 : 1;
     const synergyFactor = 1 + this.synergyEffects.orbitSpeedBonus;
+    const stanceFactor = this.compactMode ? 1.35 : 1;
     return (
       (this.baseOrbitSpeed + realmBonus) *
       this.orbitSpeedMult *
@@ -287,7 +289,8 @@ export class CultivatorEntity implements CombatantView {
       frenzyFactor *
       windFactor *
       plazaFactor *
-      synergyFactor
+      synergyFactor *
+      stanceFactor
     );
   }
 
@@ -324,14 +327,23 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public getStatModifiers(): SwordStatModifiers {
+    const stanceRadius = this.compactMode ? 0.68 : 1;
     return {
       atkMult: (this.atkMult + this.synergyEffects.atkMultBonus) * (this.burstTimer > 0 ? 1.28 : 1),
       durabilityMult: this.durabilityMult + this.synergyEffects.durabilityMultBonus,
-      radiusMult: this.radiusMult * (this.burstTimer > 0 ? 1.26 : 1),
+      radiusMult: this.radiusMult * (this.burstTimer > 0 ? 1.26 : 1) * stanceRadius,
       elementBonus: this.character?.elementBonus,
       synthesisThresholdReduction: this.synthesisThresholdReduction,
       maxVisualSwords: this.maxVisualSwords,
     };
+  }
+
+  public toggleCompactMode(): boolean {
+    this.compactMode = !this.compactMode;
+    const rm = this.getStatModifiers().radiusMult;
+    this.formation.recomputeLayout(rm);
+    this.formation.recomputeMetrics(rm);
+    return this.compactMode;
   }
 
   public recomputeSynergies(): SynergyConfig[] {
@@ -487,7 +499,7 @@ export class CultivatorEntity implements CombatantView {
     return true;
   }
 
-  public onKillEnemy(): void {
+  public onKillEnemy(finalShowdown = false): void {
     this.kills += 1;
     if (this.devourFrenzyBonus > 0) {
       this.frenzyTimer = 5.0;
@@ -495,7 +507,8 @@ export class CultivatorEntity implements CombatantView {
     if (this.character?.signatureId === 'crimson_frenzy' && this.burstCd > 0) {
       this.burstCd = Math.max(0, this.burstCd * 0.6);
     }
-    this.healHp(this.maxHp * (0.16 + this.synergyEffects.killHealPct));
+    const baseHeal = finalShowdown ? 0.45 : 0.16;
+    this.healHp(this.maxHp * (baseHeal + this.synergyEffects.killHealPct));
   }
 
   public applyChill(duration: number): void {
@@ -529,16 +542,17 @@ export class CultivatorEntity implements CombatantView {
     }
   }
 
-  public update(dt: number, mapRadius: number): void {
+  public update(dt: number, mapRadius: number, cdHaste = 1): void {
     if (!this.alive) return;
 
     const wasBurst = this.burstTimer > 0;
+    const cdDt = dt * cdHaste;
     if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
-    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - dt);
+    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - cdDt);
     if (this.burstTimer > 0) this.burstTimer = Math.max(0, this.burstTimer - dt);
-    if (this.burstCd > 0) this.burstCd = Math.max(0, this.burstCd - dt);
+    if (this.burstCd > 0) this.burstCd = Math.max(0, this.burstCd - cdDt);
     if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
-    if (this.shieldCd > 0) this.shieldCd = Math.max(0, this.shieldCd - dt);
+    if (this.shieldCd > 0) this.shieldCd = Math.max(0, this.shieldCd - cdDt);
     if (this.chillTimer > 0) this.chillTimer = Math.max(0, this.chillTimer - dt);
     if (this.frenzyTimer > 0) this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
     if (this.windBoostTimer > 0) this.windBoostTimer = Math.max(0, this.windBoostTimer - dt);

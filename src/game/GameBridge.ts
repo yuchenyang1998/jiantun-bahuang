@@ -11,6 +11,14 @@ export interface BreakthroughEventPayload {
   realmTitle: string;
   realmColor: string;
   choices: TalentConfig[];
+  rerollsLeft: number;
+  synergyProgress: Array<{
+    name: string;
+    count: number;
+    threshold: number;
+    color: string;
+    active: boolean;
+  }>;
 }
 
 export interface ToastEventPayload {
@@ -34,12 +42,14 @@ type ListenerMap = {
   pausedChanged: (paused: boolean) => void;
   startMatch: (payload: StartMatchPayload) => void;
   selectTalent: (talentId: string) => void;
+  rerollBreakthrough: () => void;
   setPaused: (paused: boolean) => void;
   quitMatch: () => void;
   previewCharacter: (characterId: string) => void;
   skillDash: () => void;
   skillBurst: () => void;
   skillShield: () => void;
+  toggleStance: () => void;
 };
 
 class GameBridgeImpl {

@@ -298,6 +298,8 @@ export interface HudSnapshot {
   burstActive: boolean;
   shieldActive: boolean;
   shieldCdRatio: number;
+  compactMode: boolean;
+  finalShowdown: boolean;
   fps: number;
   qualityLevel: 'high' | 'medium' | 'low';
   leaderboard: LeaderboardEntry[];

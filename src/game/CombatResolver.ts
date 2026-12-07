@@ -15,6 +15,7 @@ export interface CombatantView {
   dashing: boolean;
   burstActive: boolean;
   shieldActive: boolean;
+  compactMode?: boolean;
   formation: SwordFormation;
   giantKillerBonus: number;
   thunderBonus: number;
@@ -74,8 +75,8 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
     (1 + Math.min(0.45, Math.hypot(a.vx, a.vy) / 520) + (a.dashing ? 0.35 : 0) + (a.burstActive ? 0.4 : 0)) * aGiant;
   const bOffensive =
     (1 + Math.min(0.45, Math.hypot(b.vx, b.vy) / 520) + (b.dashing ? 0.35 : 0) + (b.burstActive ? 0.4 : 0)) * bGiant;
-  const aDefFactor = a.shieldActive ? 0.48 : 1.0;
-  const bDefFactor = b.shieldActive ? 0.48 : 1.0;
+  const aDefFactor = (a.shieldActive ? 0.48 : 1.0) * (a.compactMode ? 0.78 : 1.0);
+  const bDefFactor = (b.shieldActive ? 0.48 : 1.0) * (b.compactMode ? 0.78 : 1.0);
 
   // Precompute world positions only for swords on the facing half toward opponent (sector culling!)
   const aFacing: Array<{ sword: SwordData; x: number; y: number }> = [];

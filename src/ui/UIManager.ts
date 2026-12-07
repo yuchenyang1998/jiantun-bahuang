@@ -73,6 +73,9 @@ export class UIManager {
     dashBtn: HTMLButtonElement;
     burstBtn: HTMLButtonElement;
     shieldBtn: HTMLButtonElement;
+    stanceBtn: HTMLButtonElement;
+    stanceGlyph: HTMLElement;
+    stanceLabel: HTMLElement;
     dashCd: HTMLElement;
     burstCd: HTMLElement;
     shieldCd: HTMLElement;
@@ -486,6 +489,10 @@ export class UIManager {
         }
 
         <div class="skill-arc">
+          <button id="btn-stance" class="skill-orb stance" data-action="toggle-stance" aria-label="切换聚阵散阵">
+            <span id="stance-glyph" class="stance-glyph">聚</span>
+            <span id="stance-label" class="skill-orb-label">收剑</span>
+          </button>
           <button id="btn-shield" class="skill-orb shield" data-action="skill-shield" aria-label="剑阵护体">
             <span class="skill-orb-ico">${ICONS.skillShield}</span>
             <span class="skill-orb-label">护体</span>
@@ -722,10 +729,22 @@ export class UIManager {
       return `
         <div class="modal-backdrop">
           <div class="modal-card">
-            <div style="text-align:center; margin-bottom:12px;">
+            <div style="text-align:center; margin-bottom:10px;">
               <div style="font-size:11px; letter-spacing:2px; color:var(--jade); font-weight:700;">择一领悟</div>
               <h2 class="ceremony-title" style="color:var(--gold-ink); margin-top:2px;">破境 · ${bt.realmName}</h2>
             </div>
+            ${
+              bt.synergyProgress.length > 0
+                ? `<div class="bt-synergy-row">
+                    ${bt.synergyProgress
+                      .map(
+                        (sp) =>
+                          `<span class="bt-synergy-pill ${sp.active ? 'active' : ''}">${sp.name} ${sp.count}/${sp.threshold}${sp.active ? ' ✓' : ''}</span>`
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
             <div class="talent-list">
               ${bt.choices
                 .map((t, idx) => {
@@ -745,6 +764,11 @@ export class UIManager {
                 })
                 .join('')}
             </div>
+            ${
+              bt.rerollsLeft > 0
+                ? `<button class="mini-btn secondary" style="width:100%; margin-top:10px; padding:9px;" data-action="reroll-breakthrough">重随天机（免费 ${bt.rerollsLeft} 次）</button>`
+                : ''
+            }
           </div>
         </div>
       `;
@@ -1172,6 +1196,7 @@ export class UIManager {
       'skill-dash': () => gameBridge.emit('skillDash'),
       'skill-burst': () => gameBridge.emit('skillBurst'),
       'skill-shield': () => gameBridge.emit('skillShield'),
+      'toggle-stance': () => gameBridge.emit('toggleStance'),
     };
 
     this.root.querySelectorAll<HTMLElement>('[data-action]').forEach((el) => {
@@ -1470,6 +1495,10 @@ export class UIManager {
               gameBridge.emit('selectTalent', el.dataset.id);
             }
             break;
+          case 'reroll-breakthrough':
+            soundEngine.playUiClick();
+            gameBridge.emit('rerollBreakthrough');
+            break;
           case 'toggle-quick-audio': {
             const s = saveManager.get().settings;
             const turnOn = !(s.musicEnabled || s.soundEnabled || s.voiceEnabled);
@@ -1571,6 +1600,9 @@ export class UIManager {
           dashBtn: q<HTMLButtonElement>('btn-dash')!,
           burstBtn: q<HTMLButtonElement>('btn-burst')!,
           shieldBtn: q<HTMLButtonElement>('btn-shield')!,
+          stanceBtn: q<HTMLButtonElement>('btn-stance')!,
+          stanceGlyph: q('stance-glyph')!,
+          stanceLabel: q('stance-label')!,
           dashCd: q('cd-dash')!,
           burstCd: q('cd-burst')!,
           shieldCd: q('cd-shield')!,
@@ -1671,6 +1703,9 @@ export class UIManager {
 
     r.burstBtn.classList.toggle('active-glow', snap.burstActive);
     r.shieldBtn.classList.toggle('active-glow', snap.shieldActive);
+    r.stanceBtn.classList.toggle('compact-on', snap.compactMode);
+    r.stanceGlyph.textContent = snap.compactMode ? '散' : '聚';
+    r.stanceLabel.textContent = snap.compactMode ? '聚阵中' : '收剑';
 
     if (r.minimapCanvas) {
       this.drawMinimap(r.minimapCanvas, snap);

@@ -4,6 +4,7 @@ import { getCharacterById } from '../config/characters';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
+import { SYNERGIES } from '../config/synergies';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
 import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
@@ -72,6 +73,26 @@ interface WindPad {
   sprite: Phaser.GameObjects.Image;
 }
 
+interface SwordProjectile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  ownerId: string;
+  damage: number;
+  ttl: number;
+  hitIds: Set<string>;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface SwordRainDrop {
+  x: number;
+  y: number;
+  ttl: number;
+  maxTtl: number;
+  ring: Phaser.GameObjects.Image;
+}
+
 export class BattleScene extends Phaser.Scene {
   private mode: GameModeId = 'survival';
   private difficulty: DifficultyId = 'normal';
@@ -96,6 +117,14 @@ export class BattleScene extends Phaser.Scene {
   private groundSwords: GroundSword[] = [];
   private landmarks: WorldLandmark[] = [];
   private vfxList: FloatingVfx[] = [];
+  private projectiles: SwordProjectile[] = [];
+  private rainDrops: SwordRainDrop[] = [];
+  private swordRainTimer = 0;
+  private swordRainTick = 0;
+  private finalShowdownActive = false;
+  private breakthroughRealmIndex = 0;
+  private breakthroughRerollsLeft = 0;
+  private lastBreakthroughIds: string[] = [];
   private aiController = new AIController();
   private perfMonitor = new PerfMonitor();
   private lootGrid = new SpatialGrid<GroundSword>(180);
@@ -263,12 +292,19 @@ export class BattleScene extends Phaser.Scene {
       this.input.keyboard.on('keydown-Q', () => {
         if (!isTyping()) this.handlePlayerShield();
       });
+      this.input.keyboard.on('keydown-F', () => {
+        if (!isTyping()) this.handleToggleStance();
+      });
+      this.input.keyboard.on('keydown-R', () => {
+        if (!isTyping()) this.handleToggleStance();
+      });
     }
 
     // Bridge subscriptions
     this.unsubscribers.push(
       gameBridge.on('startMatch', (payload) => this.startMatch(payload)),
       gameBridge.on('selectTalent', (id) => this.handleTalentPicked(id)),
+      gameBridge.on('rerollBreakthrough', () => this.handleRerollBreakthrough()),
       gameBridge.on('setPaused', (p) => this.setMatchPaused(p)),
       gameBridge.on('quitMatch', () => this.stopMatchToMenu()),
       gameBridge.on('previewCharacter', (charId) => {
@@ -276,7 +312,8 @@ export class BattleScene extends Phaser.Scene {
       }),
       gameBridge.on('skillDash', () => this.handlePlayerDash()),
       gameBridge.on('skillBurst', () => this.handlePlayerBurst()),
-      gameBridge.on('skillShield', () => this.handlePlayerShield())
+      gameBridge.on('skillShield', () => this.handlePlayerShield()),
+      gameBridge.on('toggleStance', () => this.handleToggleStance())
     );
 
     // Live Xianxia sword-array showcase behind home screen
@@ -311,6 +348,14 @@ export class BattleScene extends Phaser.Scene {
       fx.sprite.destroy();
     }
     this.vfxList = [];
+    for (const p of this.projectiles) {
+      p.sprite.destroy();
+    }
+    this.projectiles = [];
+    for (const rd of this.rainDrops) {
+      rd.ring.destroy();
+    }
+    this.rainDrops = [];
     this.edgeIndicators.clear();
     for (const slot of this.indicatorLabels) {
       slot.mainText.setVisible(false);
@@ -665,6 +710,11 @@ export class BattleScene extends Phaser.Scene {
     this.hitstopTimer = 0;
     this.killStreak = 0;
     this.killStreakTimer = 0;
+    this.swordRainTimer = 0;
+    this.swordRainTick = 0;
+    this.finalShowdownActive = false;
+    this.breakthroughRerollsLeft = 0;
+    this.lastBreakthroughIds = [];
     this.plazaLabel.setVisible(false);
     this.centerBagua.setAlpha(0.18).setTint(0xfff2c2);
     for (const wp of this.windPads) {
@@ -916,7 +966,7 @@ export class BattleScene extends Phaser.Scene {
       this.cameras.main.shake(180, 0.006);
       const burstColor = isCrimson ? 0xff4d6d : 0xffd859;
       this.spawnShockwave(this.player.x, this.player.y, burstColor, 2.4);
-      // Emit radial sword-qi slash arcs
+      // Emit radial sword-qi slash arcs + 6 piercing long-range flying-blade qi bolts!
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         this.spawnSlashVfx(
@@ -926,7 +976,43 @@ export class BattleScene extends Phaser.Scene {
           burstColor
         );
       }
+      const fanOffsets = [-0.82, -0.44, -0.14, 0.14, 0.44, 0.82];
+      const projDmg = 26 + this.player.realmIndex * 10;
+      const projSpeed = 740;
+      for (const off of fanOffsets) {
+        const a = this.playerHeadingAngle + off;
+        const sprite = this.add
+          .image(this.player.x + Math.cos(a) * 42, this.player.y + Math.sin(a) * 42, 'vfx_slash')
+          .setDepth(17)
+          .setScale(1.18, 0.85)
+          .setRotation(a + Math.PI / 2)
+          .setTint(burstColor)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.projectiles.push({
+          x: sprite.x,
+          y: sprite.y,
+          vx: Math.cos(a) * projSpeed,
+          vy: Math.sin(a) * projSpeed,
+          ownerId: this.player.id,
+          damage: projDmg,
+          ttl: 0.65,
+          hitIds: new Set<string>(),
+          sprite,
+        });
+      }
     }
+  }
+
+  private handleToggleStance(): void {
+    if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
+    const isCompact = this.player.toggleCompactMode();
+    soundEngine.playUiClick();
+    soundEngine.vibrate(12);
+    this.spawnShockwave(this.player.x, this.player.y, isCompact ? 0xffd859 : 0x5ee8dc, isCompact ? 1.15 : 1.75);
+    gameBridge.emit('toast', {
+      text: isCompact ? '聚阵护体 · 转速+35% 减伤22%' : '散阵御剑 · 广域扫荡',
+      accent: isCompact ? '#ffe066' : '#7ef7e0',
+    });
   }
 
   private handlePlayerShield(): void {
@@ -1051,13 +1137,14 @@ export class BattleScene extends Phaser.Scene {
       hasShrinkZone: GAME_MODES[this.mode].hasShrinkZone,
     };
 
+    const cdHaste = this.finalShowdownActive ? 1.35 : 1;
     for (let i = 0; i < this.cultivators.length; i++) {
       const c = this.cultivators[i];
       if (!c.alive) continue;
       if (!c.isPlayer) {
         this.aiController.update(c, dt, aiCtx);
       }
-      c.update(dt, this.mapRadius);
+      c.update(dt, this.mapRadius, cdHaste);
 
       // Apply safe zone storm damage outside shrinking circle
       if (this.mode === 'survival') {
@@ -1096,9 +1183,11 @@ export class BattleScene extends Phaser.Scene {
     // 6. Update ground swords (homing devour arcs + magnet pickup)
     this.updateGroundSwords(dt);
 
-    // 7. Update landmarks (contesting chests & sword tombs) & persistent map hotspots
+    // 7. Update landmarks, persistent map hotspots, sword-qi projectiles & sword rain
     this.updateLandmarks(dt);
     this.updateMapHotspots(dt);
+    this.updateProjectiles(dt);
+    this.updateSwordRain(dt);
 
     // 8. Respawn ambient wild swords steadily
     this.spawnLootTimer += dt;
@@ -1116,12 +1205,17 @@ export class BattleScene extends Phaser.Scene {
     this.drawArenaBoundaries();
     this.drawOffscreenIndicators();
 
-    // 10. Check survival victory
+    // 10. Check survival victory & Final Showdown (<= 3 cultivators remaining!)
     if (this.mode === 'survival' && this.player?.alive) {
       const aliveCount = this.cultivators.filter((c) => c.alive).length;
       if (aliveCount <= 1) {
         this.finishMatch(true);
         return;
+      }
+      if (aliveCount <= 3 && !this.finalShowdownActive && this.elapsedSec > 16) {
+        this.finalShowdownActive = true;
+        soundEngine.playEventHorn();
+        this.setEventBanner('决赛时刻', '技能急速+35% · 斩杀高额回血', '#ff5c7a', 5.5);
       }
     }
 
@@ -1208,7 +1302,7 @@ export class BattleScene extends Phaser.Scene {
     this.spawnSparkBurst(victim.x, victim.y, 0xffd859, 16);
 
     if (killer && killer.alive) {
-      killer.onKillEnemy();
+      killer.onKillEnemy(this.finalShowdownActive);
       if (killer.isPlayer) {
         this.hitstopTimer = 0.045;
         this.killStreak += 1;
@@ -1398,6 +1492,59 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private getPlayerSynergyProgress(): Array<{
+    name: string;
+    count: number;
+    threshold: number;
+    color: string;
+    active: boolean;
+  }> {
+    if (!this.player) return [];
+    const counts: Partial<Record<SwordElement, number>> = {};
+    for (const s of this.player.formation.swords) {
+      counts[s.element] = (counts[s.element] ?? 0) + Math.max(1, s.stack);
+    }
+    return SYNERGIES.map((syn) => {
+      const count = counts[syn.element] ?? 0;
+      return {
+        name: syn.name,
+        count,
+        threshold: syn.threshold,
+        color: syn.color,
+        active: count >= syn.threshold,
+      };
+    })
+      .filter((x) => x.count > 0)
+      .sort((a, b) => Number(b.active) - Number(a.active) || b.count / b.threshold - a.count / a.threshold)
+      .slice(0, 3);
+  }
+
+  private handleRerollBreakthrough(): void {
+    if (!this.player || !this.waitingForTalent || this.breakthroughRerollsLeft <= 0) return;
+    const realm = REALMS[this.breakthroughRealmIndex];
+    if (!realm) return;
+
+    this.breakthroughRerollsLeft -= 1;
+    let choices = rollTalentChoices(this.player.talentStacks, 3, this.breakthroughRealmIndex);
+    // Try up to 3 rolls to avoid repeating identical set
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const allSame = choices.every((c) => this.lastBreakthroughIds.includes(c.id));
+      if (!allSame) break;
+      choices = rollTalentChoices(this.player.talentStacks, 3, this.breakthroughRealmIndex);
+    }
+    this.lastBreakthroughIds = choices.map((c) => c.id);
+    soundEngine.playSynthesis();
+
+    gameBridge.emit('breakthrough', {
+      realmName: realm.name,
+      realmTitle: realm.title,
+      realmColor: realm.colorHex,
+      choices,
+      rerollsLeft: this.breakthroughRerollsLeft,
+      synergyProgress: this.getPlayerSynergyProgress(),
+    });
+  }
+
   private triggerPlayerBreakthrough(realmIndex: number): void {
     if (!this.player) return;
     const realm = REALMS[realmIndex];
@@ -1415,12 +1562,17 @@ export class BattleScene extends Phaser.Scene {
       if (choices.length > 0) {
         this.waitingForTalent = true;
         this.matchPaused = true;
+        this.breakthroughRealmIndex = realmIndex;
+        this.breakthroughRerollsLeft = 1;
+        this.lastBreakthroughIds = choices.map((c) => c.id);
         this.joystick?.reset();
         gameBridge.emit('breakthrough', {
           realmName: realm.name,
           realmTitle: realm.title,
           realmColor: realm.colorHex,
           choices,
+          rerollsLeft: this.breakthroughRerollsLeft,
+          synergyProgress: this.getPlayerSynergyProgress(),
         });
         return;
       }
@@ -1503,7 +1655,7 @@ export class BattleScene extends Phaser.Scene {
     const ex = this.safeZoneX + Math.cos(angle) * dist;
     const ey = this.safeZoneY + Math.sin(angle) * dist;
 
-    if (roll < 0.45) {
+    if (roll < 0.32) {
       // Spawn Spirit Chest
       const sprite = this.add.image(ex, ey, 'landmark_chest').setDepth(7).setScale(0.9);
       const label = this.add
@@ -1531,7 +1683,7 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_chest', 3, 2500);
       this.setEventBanner('秘境神匣降临', '', '#ffd859', 5);
-    } else if (roll < 0.8) {
+    } else if (roll < 0.6) {
       // Spawn Ancient Sword Tomb
       const sprite = this.add.image(ex, ey, 'landmark_tomb').setDepth(5).setScale(1.0);
       const label = this.add
@@ -1559,6 +1711,12 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_tomb', 3, 2500);
       this.setEventBanner('上古剑冢现世', '', '#5ee8dc', 5);
+    } else if (roll < 0.85) {
+      // Trigger dramatic Sword Rain event across the active safe zone!
+      this.swordRainTimer = 8.0;
+      this.swordRainTick = 0.15;
+      soundEngine.playEventHorn();
+      this.setEventBanner('天降剑雨', '金圈预警 · 抢夺高阶神兵', '#ffe066', 5);
     } else {
       // Rare Immortal/Divine sword drop
       const tier: QualityTier = this.elapsedSec > 95 && Math.random() < 0.35 ? 6 : 5;
@@ -1710,6 +1868,107 @@ export class BattleScene extends Phaser.Scene {
             gameBridge.emit('toast', { text: '御风加速 · 移速剑速↑', accent: '#7ef7e0' });
           }
           break;
+        }
+      }
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.ttl -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.sprite.setPosition(p.x, p.y);
+      p.sprite.setAlpha(Math.min(1, p.ttl * 3));
+
+      const owner = this.cultivators.find((c) => c.id === p.ownerId) ?? null;
+
+      for (let j = 0; j < this.cultivators.length; j++) {
+        const target = this.cultivators[j];
+        if (!target.alive || target.id === p.ownerId || p.hitIds.has(target.id)) continue;
+        if (Math.hypot(target.x - p.x, target.y - p.y) < 38) {
+          p.hitIds.add(target.id);
+          const def = (target.shieldActive ? 0.5 : 1) * (target.compactMode ? 0.8 : 1);
+          const dmg = Math.max(8, Math.round(p.damage * def));
+          target.hp -= dmg;
+          target.triggerHitFlash();
+          const mag = Math.max(1, Math.hypot(p.vx, p.vy));
+          target.applyKnockback((p.vx / mag) * 140, (p.vy / mag) * 140);
+          this.spawnSparkBurst(target.x, target.y, 0xffe066, 6);
+          if (owner?.isPlayer) {
+            soundEngine.playClash(1.2);
+            this.spawnDamageText(target.x, target.y - 22, `-${dmg}`, '#ffe066');
+          }
+          if (target.hp <= 0 && target.alive) {
+            target.alive = false;
+            this.handleCultivatorDeath(target, owner);
+          }
+        }
+      }
+
+      if (p.ttl <= 0 || Math.hypot(p.x, p.y) > this.mapRadius + 80) {
+        p.sprite.destroy();
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateSwordRain(dt: number): void {
+    if (this.swordRainTimer > 0) {
+      this.swordRainTimer = Math.max(0, this.swordRainTimer - dt);
+      this.swordRainTick -= dt;
+      if (this.swordRainTick <= 0) {
+        this.swordRainTick = 0.62;
+        const anchorX = this.player?.alive ? this.player.x : this.safeZoneX;
+        const anchorY = this.player?.alive ? this.player.y : this.safeZoneY;
+        const a = Math.random() * Math.PI * 2;
+        const dist = 120 + Math.random() * Math.min(620, this.safeZoneRadius * 0.72);
+        let rx = anchorX + Math.cos(a) * dist;
+        let ry = anchorY + Math.sin(a) * dist;
+        // Clamp inside safe zone
+        const dFromZone = Math.hypot(rx - this.safeZoneX, ry - this.safeZoneY);
+        const maxR = Math.max(140, this.safeZoneRadius - 60);
+        if (dFromZone > maxR) {
+          rx = this.safeZoneX + ((rx - this.safeZoneX) / dFromZone) * maxR;
+          ry = this.safeZoneY + ((ry - this.safeZoneY) / dFromZone) * maxR;
+        }
+        const ring = this.add
+          .image(rx, ry, 'vfx_ring')
+          .setDepth(5)
+          .setTint(0xffe066)
+          .setScale(0.95)
+          .setAlpha(0.85);
+        this.rainDrops.push({ x: rx, y: ry, ttl: 0.65, maxTtl: 0.65, ring });
+      }
+    }
+
+    for (let i = this.rainDrops.length - 1; i >= 0; i--) {
+      const rd = this.rainDrops[i];
+      rd.ttl -= dt;
+      const ratio = Math.max(0, rd.ttl / rd.maxTtl);
+      rd.ring.setScale(0.25 + ratio * 0.75).setAlpha(0.35 + (1 - ratio) * 0.65);
+
+      if (rd.ttl <= 0) {
+        rd.ring.destroy();
+        this.rainDrops.splice(i, 1);
+
+        const q = rollQualityTier(1.5, 2, this.elapsedSec > 85 ? 5 : 4);
+        const el = rollSwordElement(0.65);
+        this.spawnRandomGroundSword(rd.x, rd.y, q, el, true);
+        this.spawnShockwave(rd.x, rd.y, getQuality(q).colorInt, 1.45);
+
+        // Impact splash damages non-player cultivators caught dead-center
+        for (const c of this.cultivators) {
+          if (!c.alive || c.isPlayer) continue;
+          if (Math.hypot(c.x - rd.x, c.y - rd.y) < 54) {
+            c.hp -= 22;
+            c.triggerHitFlash();
+            if (c.hp <= 0 && c.alive) {
+              c.alive = false;
+              this.handleCultivatorDeath(c, null);
+            }
+          }
         }
       }
     }
@@ -2193,6 +2452,8 @@ export class BattleScene extends Phaser.Scene {
       burstActive: this.player.burstActive,
       shieldActive: this.player.shieldActive,
       shieldCdRatio: this.player.shieldCd / shieldTotal,
+      compactMode: this.player.compactMode,
+      finalShowdown: this.finalShowdownActive,
       fps: this.perfMonitor.getAverageFps(),
       qualityLevel: this.perfMonitor.getQuality(),
       leaderboard: ranked.map((c) => {

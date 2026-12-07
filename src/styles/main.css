@@ -825,6 +825,51 @@ body,
   height: 56px;
 }
 
+.skill-orb.stance {
+  right: 84px;
+  bottom: 78px;
+  width: 46px;
+  height: 46px;
+  border-color: rgba(126, 247, 224, 0.85);
+}
+
+.skill-orb.stance.compact-on {
+  border-color: #ffe49c;
+  background: radial-gradient(circle at 32% 28%, #c98a1c, #6e4108);
+  box-shadow: 0 0 18px rgba(255, 218, 96, 0.72), inset 0 1px 2px rgba(255, 250, 226, 0.45);
+}
+
+.stance-glyph {
+  font-family: var(--font-calligraphy);
+  font-size: 19px;
+  line-height: 1;
+  color: #fffaf0;
+}
+
+.bt-synergy-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.bt-synergy-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(29, 53, 42, 0.08);
+  border: 1px solid rgba(182, 152, 98, 0.4);
+  color: var(--ink-main);
+}
+
+.bt-synergy-pill.active {
+  background: rgba(25, 135, 100, 0.14);
+  border-color: var(--jade);
+  color: var(--jade);
+}
+
 .skill-orb.active-glow {
   border-color: #fff6c9;
   box-shadow: 0 0 24px rgba(255, 218, 96, 0.85), inset 0 0 12px rgba(255, 225, 130, 0.42);

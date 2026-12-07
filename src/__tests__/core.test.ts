@@ -213,4 +213,32 @@ describe('Cloud Save Validation & Security', () => {
     const sigs = new Set(CHARACTERS.map((c) => c.signatureId));
     expect(sigs.size).toBe(CHARACTERS.length);
   });
+
+  it('reduces incoming damage when compact stance mode is active', () => {
+    const attackerA = makeCombatant('a1', 0, 0);
+    const normalDef = makeCombatant('d1', 100, 0, { compactMode: false });
+    attackerA.formation.addSword(2, 'standard', defaultMods);
+    normalDef.formation.addSword(2, 'standard', defaultMods);
+    attackerA.formation.swords[0].angle = 0;
+    attackerA.formation.swords[0].radius = 50;
+    normalDef.formation.swords[0].angle = Math.PI;
+    normalDef.formation.swords[0].radius = 50;
+    const durBeforeNormal = normalDef.formation.swords[0].durability;
+    resolvePairCombat(attackerA, normalDef, { fx: [], kills: [] });
+    const normalLoss = durBeforeNormal - normalDef.formation.swords[0].durability;
+
+    const attackerB = makeCombatant('a2', 0, 0);
+    const compactDef = makeCombatant('d2', 100, 0, { compactMode: true });
+    attackerB.formation.addSword(2, 'standard', defaultMods);
+    compactDef.formation.addSword(2, 'standard', defaultMods);
+    attackerB.formation.swords[0].angle = 0;
+    attackerB.formation.swords[0].radius = 50;
+    compactDef.formation.swords[0].angle = Math.PI;
+    compactDef.formation.swords[0].radius = 50;
+    const durBeforeCompact = compactDef.formation.swords[0].durability;
+    resolvePairCombat(attackerB, compactDef, { fx: [], kills: [] });
+    const compactLoss = durBeforeCompact - compactDef.formation.swords[0].durability;
+
+    expect(compactLoss).toBeLessThan(normalLoss);
+  });
 });
