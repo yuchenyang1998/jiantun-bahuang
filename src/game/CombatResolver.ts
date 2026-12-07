@@ -25,6 +25,7 @@ export interface CombatantView {
   applyChill(duration: number): void;
   healHp(amount: number): void;
   applyKnockback(kx: number, ky: number): void;
+  triggerHitFlash?(): void;
 }
 
 export interface ClashFxEvent {
@@ -164,6 +165,7 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
       const exposedMult = bSwords.length === 0 ? 1.85 : 1.0;
       const hpDmg = Math.max(5, Math.min(48, sa.sword.atk * 0.58 * aOffensive * bDefFactor * exposedMult));
       b.hp -= hpDmg;
+      b.triggerHitFlash?.();
       sa.sword.clashCooldown = 0.26;
       sa.sword.durability -= 6 * bDefFactor;
       if (sa.sword.element === 'vampire' || a.vampireBonus > 0) {
@@ -198,6 +200,7 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
         const exposedMult = aSwords.length === 0 ? 1.85 : 1.0;
         const hpDmg = Math.max(5, Math.min(48, sb.sword.atk * 0.58 * bOffensive * aDefFactor * exposedMult));
         a.hp -= hpDmg;
+        a.triggerHitFlash?.();
         sb.sword.clashCooldown = 0.26;
         sb.sword.durability -= 6 * aDefFactor;
         if (sb.sword.element === 'vampire' || b.vampireBonus > 0) {

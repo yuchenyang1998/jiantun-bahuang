@@ -3,13 +3,14 @@ import { CHARACTERS, getCharacterById } from '../config/characters';
 import { ACHIEVEMENTS, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
 import { SWORD_TYPE_LIST } from '../config/swordTypes';
-import { gameBridge, type BreakthroughEventPayload, type ToastEventPayload } from '../game/GameBridge';
+import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload, type ToastEventPayload } from '../game/GameBridge';
+import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
 import { saveManager } from '../storage/SaveManager';
 import type { GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 
 type ScreenState = 'home' | 'battle' | 'result';
-type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough';
+type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough' | 'leaderboard';
 
 export class UIManager {
   private readonly root: HTMLElement;
@@ -20,11 +21,19 @@ export class UIManager {
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
   private latestSummary: MatchSummary | null = null;
+  private previewCharId: string = saveManager.get().selectedCharacterId;
+  private minimapCollapsed = false;
+  private prevDashCooling = false;
+  private prevBurstCooling = false;
+  private prevShieldCooling = false;
+  private showFtueHint = false;
+  private streakClearTimer: number | null = null;
   private toasts: Array<{ id: number; payload: ToastEventPayload }> = [];
   private nextToastId = 1;
 
   // Cached battle HUD DOM elements for 60fps-friendly incremental updates
   private hudRefs: {
+    avatarWrap: HTMLElement;
     realmTag: HTMLElement;
     powerVal: HTMLElement;
     hpFill: HTMLElement;
@@ -37,13 +46,16 @@ export class UIManager {
     rankBox: HTMLElement;
     eventBanner: HTMLElement;
     dangerOverlay: HTMLElement;
+    lowHpOverlay: HTMLElement;
     toastStack: HTMLElement;
+    streakSlot: HTMLElement | null;
     dashBtn: HTMLButtonElement;
     burstBtn: HTMLButtonElement;
     shieldBtn: HTMLButtonElement;
     dashCd: HTMLElement;
     burstCd: HTMLElement;
     shieldCd: HTMLElement;
+    minimapCanvas: HTMLCanvasElement | null;
   } | null = null;
 
   constructor(root: HTMLElement) {
@@ -77,8 +89,14 @@ export class UIManager {
       }, 2200);
     });
 
+    gameBridge.on('killstreak', (payload) => {
+      if (this.screen === 'battle') {
+        this.showKillstreakStamp(payload);
+      }
+    });
+
     gameBridge.on('pausedChanged', (paused) => {
-      if (this.screen === 'battle' && this.modal !== 'breakthrough') {
+      if (this.screen === 'battle' && this.modal !== 'breakthrough' && this.modal !== 'leaderboard') {
         this.modal = paused ? 'pause' : 'none';
         this.render();
       }
@@ -99,8 +117,24 @@ export class UIManager {
     this.screen = 'battle';
     this.modal = 'none';
     this.latestHud = null;
+    this.prevDashCooling = false;
+    this.prevBurstCooling = false;
+    this.prevShieldCooling = false;
     this.toasts = [];
+    const totalGames = save.records.survival.gamesPlayed + save.records.endless.gamesPlayed;
+    this.showFtueHint = totalGames === 0;
     this.render();
+    if (this.showFtueHint) {
+      const dismiss = () => {
+        this.showFtueHint = false;
+        this.root.querySelector('#hud-ftue')?.remove();
+        window.removeEventListener('pointerdown', dismiss);
+        window.removeEventListener('keydown', dismiss);
+      };
+      window.addEventListener('pointerdown', dismiss, { once: true });
+      window.addEventListener('keydown', dismiss, { once: true });
+      window.setTimeout(dismiss, 3900);
+    }
     gameBridge.emit('startMatch', {
       mode: save.selectedModeId,
       characterId: save.selectedCharacterId,
@@ -135,7 +169,50 @@ export class UIManager {
     if (this.screen === 'battle' && this.latestHud) {
       this.patchBattleHud(this.latestHud);
     }
+    if (this.screen === 'result') {
+      this.animateResultCounters();
+    }
     this.renderToasts();
+  }
+
+  private animateResultCounters(): void {
+    const els = Array.from(this.root.querySelectorAll<HTMLElement>('[data-countup]'));
+    if (els.length === 0) return;
+    const duration = 620;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      for (const el of els) {
+        const target = Number(el.dataset.countup ?? '0');
+        const prefix = el.dataset.prefix ?? '';
+        el.textContent = `${prefix}${Math.round(target * eased)}`;
+      }
+      if (t < 1) {
+        window.requestAnimationFrame(step);
+      }
+    };
+    window.requestAnimationFrame(step);
+  }
+
+  private showKillstreakStamp(payload: KillstreakEventPayload): void {
+    const slot = this.hudRefs?.streakSlot;
+    if (!slot) return;
+    if (this.streakClearTimer !== null) {
+      window.clearTimeout(this.streakClearTimer);
+    }
+    slot.innerHTML = `
+      <div class="killstreak-stamp" style="border-color:${payload.accent};">
+        <span class="killstreak-title">${payload.title}</span>
+        <span class="killstreak-count">${payload.count}连斩</span>
+      </div>
+    `;
+    this.streakClearTimer = window.setTimeout(() => {
+      if (this.hudRefs?.streakSlot) {
+        this.hudRefs.streakSlot.innerHTML = '';
+      }
+      this.streakClearTimer = null;
+    }, 1480);
   }
 
   private buildHomeHtml(): string {
@@ -143,6 +220,15 @@ export class UIManager {
     const char = getCharacterById(save.selectedCharacterId);
     const survRec = save.records.survival;
     const endRec = save.records.endless;
+
+    const anyAudioOn = save.settings.musicEnabled || save.settings.soundEnabled || save.settings.voiceEnabled;
+    const canUnlockChar = CHARACTERS.some(
+      (c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost
+    );
+    const canUpgradeMeta = META_UPGRADES.some((u) => {
+      const lv = save.metaUpgrades[u.id] ?? 0;
+      return lv < u.maxLevel && save.spiritStones >= getMetaUpgradeCost(u, lv);
+    });
 
     return `
       <div class="home-screen">
@@ -154,13 +240,20 @@ export class UIManager {
                 <span>${save.spiritStones}</span>
               </div>
               <button class="char-chip" data-action="open-characters">
-                <span class="char-chip-dot" style="background:radial-gradient(circle,${char.primaryHex},${char.robeHex});">${char.name[0]}</span>
+                <span class="char-chip-avatar" style="background:radial-gradient(circle,${char.primaryHex}55,${char.robeHex});">
+                  <img src="${getCharacterPortraitUrl(char.id)}" alt="${char.name}" />
+                </span>
                 <span>${char.name}</span>
               </button>
             </div>
-            <button class="icon-btn" data-action="open-settings" aria-label="设置">
-              <span class="svg-ico">${ICONS.settings}</span>
-            </button>
+            <div class="top-right-actions">
+              <button class="icon-btn ${anyAudioOn ? '' : 'muted'}" data-action="toggle-quick-audio" aria-label="${anyAudioOn ? '静音' : '开启声音'}">
+                <span class="svg-ico">${anyAudioOn ? ICONS.volumeOn : ICONS.volumeOff}</span>
+              </button>
+              <button class="icon-btn" data-action="open-settings" aria-label="设置">
+                <span class="svg-ico">${ICONS.settings}</span>
+              </button>
+            </div>
           </div>
 
           <div class="home-title-area">
@@ -168,66 +261,59 @@ export class UIManager {
               <h1 class="hero-title">剑吞八荒</h1>
               <span class="seal-stamp">武林</span>
             </div>
-            <div class="title-ornament">
-              <span class="ornament-line"></span>
-              <span class="hero-sub">翠竹演武 · 万剑争锋</span>
-              <span class="ornament-line"></span>
+          </div>
+        </div>
+
+        <div class="home-stage-spacer"></div>
+
+        <div>
+          <div class="home-action-stage">
+            <div class="mode-pill-switch">
+              ${(['survival', 'endless'] as GameModeId[])
+                .map((modeId) => {
+                  const cfg = GAME_MODES[modeId];
+                  const active = save.selectedModeId === modeId ? 'active' : '';
+                  return `<button class="mode-pill-btn ${active}" data-action="select-mode" data-mode="${modeId}">${cfg.name}</button>`;
+                })
+                .join('')}
             </div>
-          </div>
-        </div>
 
-        <div class="home-stage-spacer">
-          <div class="stage-char-caption">
-            <strong style="color:var(--jade);">${char.epithet}</strong>
-            <span>·</span>
-            <span>${char.passiveTitle}</span>
-          </div>
-        </div>
+            <div class="mode-record-micro">
+              ${
+                save.selectedModeId === 'survival'
+                  ? `缩圈竞技 · ${survRec.wins}冠 · 最高 ${survRec.bestPower}`
+                  : `无尽吞噬 · 最高 ${endRec.bestPower} · ${endRec.bestKills}斩`
+              }
+            </div>
 
-        <div class="home-bottom-deck">
-          <div class="mode-switcher">
-            ${(['survival', 'endless'] as GameModeId[])
-              .map((modeId) => {
-                const cfg = GAME_MODES[modeId];
-                const active = save.selectedModeId === modeId ? 'active' : '';
-                const rec = modeId === 'survival' ? survRec : endRec;
-                const badge = modeId === 'survival' ? '缩圈生存' : '无尽挑战';
-                const desc =
-                  modeId === 'survival'
-                    ? `夺冠 ${rec.wins} · 最高 ${rec.bestPower}`
-                    : `最高战力 ${rec.bestPower} · 斩 ${rec.bestKills}`;
-                return `
-                  <button class="mode-tab ${active}" data-action="select-mode" data-mode="${modeId}">
-                    <div class="mode-tab-head">
-                      <span class="mode-tab-title">${cfg.name}</span>
-                      <span class="mode-tab-badge">${badge}</span>
-                    </div>
-                    <div class="mode-tab-desc">${desc}</div>
-                  </button>
-                `;
-              })
-              .join('')}
+            <button class="primary-cta" data-action="start-battle">开始御剑</button>
           </div>
 
-          <button class="primary-cta" data-action="start-battle">踏入武林 · 开战</button>
-
-          <div class="home-dock">
-            <button class="dock-btn" data-action="open-characters">
-              <span class="svg-ico">${ICONS.cultivator}</span>
-              <span>剑修</span>
-            </button>
-            <button class="dock-btn" data-action="open-upgrades">
-              <span class="svg-ico">${ICONS.furnace}</span>
-              <span>洞府</span>
-            </button>
-            <button class="dock-btn" data-action="open-codex-swords">
-              <span class="svg-ico">${ICONS.codex}</span>
-              <span>图鉴</span>
-            </button>
-            <button class="dock-btn" data-action="open-codex-records">
-              <span class="svg-ico">${ICONS.trophy}</span>
-              <span>战绩</span>
-            </button>
+          <div class="home-bottom-bar">
+            <div class="home-dock">
+              <button class="dock-btn" data-action="open-characters">
+                <span class="dock-ico-well">
+                  <span class="svg-ico">${ICONS.cultivator}</span>
+                  ${canUnlockChar ? '<span class="dock-red-dot"></span>' : ''}
+                </span>
+                <span>剑修</span>
+              </button>
+              <button class="dock-btn" data-action="open-upgrades">
+                <span class="dock-ico-well">
+                  <span class="svg-ico">${ICONS.furnace}</span>
+                  ${canUpgradeMeta ? '<span class="dock-red-dot"></span>' : ''}
+                </span>
+                <span>洞府</span>
+              </button>
+              <button class="dock-btn" data-action="open-codex-swords">
+                <span class="dock-ico-well"><span class="svg-ico">${ICONS.codex}</span></span>
+                <span>图鉴</span>
+              </button>
+              <button class="dock-btn" data-action="open-codex-records">
+                <span class="dock-ico-well"><span class="svg-ico">${ICONS.trophy}</span></span>
+                <span>战绩</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -235,26 +321,50 @@ export class UIManager {
   }
 
   private buildBattleHudHtml(): string {
+    const save = saveManager.get();
+    const char = getCharacterById(save.selectedCharacterId);
+
     return `
       <div class="battle-hud">
         <div id="hud-danger" class="hud-danger-flash" style="display:none;"></div>
+        <div id="hud-lowhp" class="hud-lowhp-vignette" style="display:none;"></div>
 
         <div class="hud-top">
-          <div class="hud-status-pill">
-            <div class="hud-status-head">
-              <span id="hud-realm" class="hud-realm-tag">炼气期</span>
-              <span id="hud-power" class="hud-power-val">0</span>
+          <div class="hud-left-col">
+            <div class="hud-hero-plate">
+              <div id="hud-avatar-wrap" class="hud-hero-avatar" style="background:radial-gradient(circle,${char.primaryHex}55,${char.robeHex});">
+                <img src="${getCharacterPortraitUrl(char.id)}" alt="${char.name}" />
+              </div>
+              <div class="hud-hero-metrics">
+                <div class="hud-status-head">
+                  <span id="hud-realm" class="hud-realm-tag">炼气期</span>
+                  <span id="hud-power" class="hud-power-val">0</span>
+                </div>
+                <div class="hud-bar-track">
+                  <div id="hud-hp-fill" class="hud-bar-fill" style="width:100%; background: linear-gradient(90deg, #33d18d, #79f7be);"></div>
+                </div>
+                <div class="hud-bar-track thin">
+                  <div id="hud-realm-fill" class="hud-bar-fill" style="width:0%; background: linear-gradient(90deg, #5ee8dc, #f4cf73);"></div>
+                </div>
+                <div class="hud-sub-stats">
+                  <span id="hud-swords">0剑 · 0斩</span>
+                  <span id="hud-hp-text">100/100</span>
+                </div>
+              </div>
             </div>
-            <div class="hud-bar-track">
-              <div id="hud-hp-fill" class="hud-bar-fill" style="width:100%; background: linear-gradient(90deg, #33d18d, #79f7be);"></div>
-            </div>
-            <div class="hud-bar-track thin">
-              <div id="hud-realm-fill" class="hud-bar-fill" style="width:0%; background: linear-gradient(90deg, #5ee8dc, #f4cf73);"></div>
-            </div>
-            <div class="hud-sub-stats">
-              <span id="hud-swords">0剑 · 0斩</span>
-              <span id="hud-hp-text">100/100</span>
-            </div>
+
+            <button
+              class="hud-minimap-wrap pointer-auto ${this.minimapCollapsed ? 'collapsed' : ''}"
+              data-action="toggle-minimap"
+              aria-label="${this.minimapCollapsed ? '展开小地图' : '收起小地图'}"
+              title="${this.minimapCollapsed ? '展开小地图' : '点击收起小地图'}"
+            >
+              ${
+                this.minimapCollapsed
+                  ? `<span class="hud-minimap-collapsed-label">图</span>`
+                  : `<canvas id="hud-minimap-canvas" class="hud-minimap-canvas" width="176" height="176"></canvas>`
+              }
+            </button>
           </div>
 
           <div id="hud-center-capsule" class="hud-center-capsule">
@@ -267,12 +377,23 @@ export class UIManager {
             <button class="hud-pause-btn pointer-auto" data-action="pause-battle" aria-label="暂停">
               <span class="svg-ico" style="width:16px;height:16px;">${ICONS.pause}</span>
             </button>
-            <div id="hud-rank" class="hud-rank-box"></div>
+            <button
+              id="hud-rank"
+              class="hud-rank-box pointer-auto"
+              data-action="open-leaderboard"
+              aria-label="查看场内实时总榜"
+            ></button>
           </div>
         </div>
 
         <div id="hud-event-banner" class="hud-event-banner" style="display:none;"></div>
         <div id="hud-toasts" class="toast-stack"></div>
+        <div id="hud-killstreak"></div>
+        ${
+          this.showFtueHint
+            ? `<div id="hud-ftue" class="ftue-hint"><span class="ftue-dot"></span><span>滑动御剑</span></div>`
+            : ''
+        }
 
         <div class="skill-arc">
           <button id="btn-shield" class="skill-orb shield" data-action="skill-shield" aria-label="剑阵护体">
@@ -298,16 +419,17 @@ export class UIManager {
   private buildResultHtml(): string {
     const r = this.latestSummary;
     if (!r) return '';
-    const title = r.victory ? '独步八荒 · 问道称尊' : '剑阵崩碎 · 再踏仙途';
+    const title = r.victory ? '问道称尊' : '剑阵崩碎';
     const subtitle = r.victory
-      ? `${r.characterName} 傲视群雄，夺得本场第一`
+      ? '本场第一名'
       : r.killerName
-        ? `败于「${r.killerName}」剑下 · 第 ${r.rank} 名`
-        : `止步第 ${r.rank} 名`;
+        ? `第 ${r.rank} 名 · 败于 ${r.killerName}`
+        : `第 ${r.rank} 名`;
 
     return `
       <div class="modal-backdrop">
         <div class="modal-card" style="text-align:center;">
+          ${r.isNewRecord ? `<div class="record-stamp">新纪录</div>` : ''}
           <div class="result-emblem">
             ${r.victory ? ICONS.crown : ICONS.crossedSwords}
           </div>
@@ -317,7 +439,7 @@ export class UIManager {
           <div class="stat-grid-2">
             <div class="stat-box">
               <div class="label">巅峰战力</div>
-              <div class="val">${r.peakPower}</div>
+              <div class="val" data-countup="${r.peakPower}">${r.peakPower}</div>
             </div>
             <div class="stat-box">
               <div class="label">最高境界</div>
@@ -337,7 +459,8 @@ export class UIManager {
             <div class="row-between">
               <span style="font-size:13px; color:var(--ink-sub); font-weight:600;">本局收获灵石</span>
               <span class="panel-balance" style="font-size:17px; color:var(--gold-ink);">
-                <span class="svg-ico">${ICONS.spiritStone}</span> +${r.earnedStones}
+                <span class="svg-ico">${ICONS.spiritStone}</span>
+                <span data-countup="${r.earnedStones}" data-prefix="+">+${r.earnedStones}</span>
               </span>
             </div>
             ${
@@ -359,6 +482,56 @@ export class UIManager {
   }
 
   private buildModalHtml(): string {
+    if (this.modal === 'leaderboard' && this.latestHud) {
+      const snap = this.latestHud;
+      return `
+        <div class="modal-backdrop" data-action="close-leaderboard">
+          <div class="modal-card" data-stop-prop="1">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <h2 class="panel-title">场内实时总榜</h2>
+                <span style="font-size:12px; color:var(--jade); font-weight:700;">存活 ${snap.aliveCount} 人 · 第 ${snap.rank} 名</span>
+              </div>
+              <button class="close-btn" data-action="close-leaderboard" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
+            </div>
+            <div class="roster-list">
+              ${snap.leaderboard
+                .map((entry, idx) => {
+                  const rankNum = idx + 1;
+                  const topCls = rankNum === 1 ? 'top1' : rankNum === 2 ? 'top2' : rankNum === 3 ? 'top3' : '';
+                  const tagHtml = entry.isPlayer
+                    ? `<span class="roster-tag me">你</span>`
+                    : entry.isBoss
+                      ? `<span class="roster-tag boss">剑尊</span>`
+                      : '';
+                  return `
+                    <div class="roster-row ${entry.isPlayer ? 'me' : ''}">
+                      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span class="roster-rank-num ${topCls}">${rankNum}</span>
+                        <div style="min-width:0;">
+                          <div style="font-size:13px; font-weight:800; color:var(--ink-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                            ${entry.name}${tagHtml}
+                          </div>
+                          <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">
+                            ${entry.realmShort} · ${entry.swords}兵 · ${entry.kills}斩
+                          </div>
+                        </div>
+                      </div>
+                      <div style="text-align:right; flex-shrink:0;">
+                        <div style="font-size:14px; font-weight:800; color:var(--gold-ink); font-variant-numeric:tabular-nums;">${entry.power}</div>
+                        <div style="font-size:9px; color:var(--ink-muted);">战力</div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+            <button class="mini-btn secondary" style="width:100%; margin-top:12px; padding:10px;" data-action="close-leaderboard">返回战局</button>
+          </div>
+        </div>
+      `;
+    }
+
     if (this.modal === 'breakthrough' && this.latestBreakthrough) {
       const bt = this.latestBreakthrough;
       const rarityMeta: Record<string, { label: string; sealColor: string; inkColor: string }> = {
@@ -370,22 +543,21 @@ export class UIManager {
       return `
         <div class="modal-backdrop">
           <div class="modal-card">
-            <div style="text-align:center; margin-bottom:14px;">
-              <div style="font-size:11px; letter-spacing:3px; color:var(--jade); font-weight:700;">境界突破 · 择一领悟</div>
-              <h2 class="panel-title" style="color:var(--gold-ink); font-size:26px; margin-top:4px;">${bt.realmName}</h2>
-              <div style="font-size:12px; color:var(--ink-sub); margin-top:3px;">${bt.realmTitle} · 气血上限与剑阵威压提升</div>
+            <div style="text-align:center; margin-bottom:12px;">
+              <div style="font-size:11px; letter-spacing:2px; color:var(--jade); font-weight:700;">择一领悟</div>
+              <h2 class="panel-title" style="color:var(--gold-ink); font-size:25px; margin-top:2px;">破境 · ${bt.realmName}</h2>
             </div>
             <div class="talent-list">
               ${bt.choices
-                .map((t) => {
+                .map((t, idx) => {
                   const rm = rarityMeta[t.rarity] ?? rarityMeta.common;
                   return `
-                  <button class="talent-card rarity-${t.rarity}" data-action="pick-talent" data-id="${t.id}">
+                  <button class="talent-card rarity-${t.rarity}" style="animation-delay:${idx * 65}ms;" data-action="pick-talent" data-id="${t.id}">
                     ${renderTalentSealSvg(t.applyKey, rm.sealColor)}
                     <div style="flex:1; min-width:0;">
                       <div class="row-between">
                         <span style="font-size:15px; font-weight:800; color:var(--ink-main);">${t.name}</span>
-                        <span style="font-size:10px; font-weight:800; color:${rm.inkColor};">${rm.label}</span>
+                        <span class="rarity-pill" style="color:${rm.inkColor};">${rm.label}</span>
                       </div>
                       <div style="font-size:12px; color:var(--ink-sub); margin-top:4px; line-height:1.42;">${t.desc}</div>
                     </div>
@@ -401,6 +573,10 @@ export class UIManager {
 
     if (this.modal === 'characters') {
       const save = saveManager.get();
+      const ch = getCharacterById(this.previewCharId);
+      const unlocked = save.unlockedCharacters.includes(ch.id);
+      const selected = save.selectedCharacterId === ch.id;
+
       return `
         <div class="sheet-backdrop" data-action="close-modal">
           <div class="sheet-panel" data-stop-prop="1">
@@ -413,36 +589,70 @@ export class UIManager {
               <button class="close-btn" data-action="close-modal" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
             </div>
             <div class="sheet-scroll">
-              <div class="item-list">
-                ${CHARACTERS.map((ch) => {
-                  const unlocked = save.unlockedCharacters.includes(ch.id);
-                  const selected = save.selectedCharacterId === ch.id;
-                  return `
-                    <div class="panel-item ${selected ? 'selected' : ''}">
-                      <div class="row-between">
-                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                          <div class="char-chip-dot" style="width:40px;height:40px;font-size:17px;flex-shrink:0;background:radial-gradient(circle,${ch.primaryHex},${ch.robeHex});">
-                            ${ch.name[0]}
-                          </div>
-                          <div style="min-width:0;">
-                            <div style="font-weight:800; font-size:15px; color:var(--ink-main);">${ch.name} <span style="font-size:11px; color:var(--gold-ink); font-weight:700;">${ch.epithet}</span></div>
-                            <div style="font-size:11px; color:var(--jade); font-weight:600; margin-top:2px;">${ch.passiveTitle} · ${ch.passiveDesc}</div>
-                          </div>
-                        </div>
-                        ${
-                          selected
-                            ? `<span style="font-size:12px; color:var(--jade); font-weight:800; white-space:nowrap;">已出战</span>`
-                            : unlocked
-                              ? `<button class="mini-btn secondary" data-action="select-char" data-id="${ch.id}">出战</button>`
-                              : `<button class="mini-btn" data-action="unlock-char" data-id="${ch.id}" ${save.spiritStones < ch.cost ? 'disabled' : ''}>${ch.cost} 解锁</button>`
-                        }
-                      </div>
-                      <div class="char-stat-row">
-                        <span>气血 <strong>${ch.baseHp}</strong></span>
-                        <span>身法 <strong>${ch.baseSpeed}</strong></span>
-                        <span>剑速 <strong>${ch.baseOrbitSpeed.toFixed(2)}</strong></span>
+              <div class="hero-showcase-card">
+                <div class="hero-stage-portrait" style="background:radial-gradient(circle at 50% 42%,${ch.primaryHex}55,${ch.robeHex}); border-color:${ch.primaryHex};">
+                  <img src="${getCharacterPortraitUrl(ch.id)}" alt="${ch.name}" />
+                </div>
+                <div style="flex:1; min-width:0;">
+                  <div class="row-between">
+                    <div style="font-weight:900; font-size:18px; color:var(--ink-main); font-family:var(--font-serif); letter-spacing:1px;">
+                      ${ch.name}
+                    </div>
+                    <span style="font-size:11px; color:var(--gold-ink); font-weight:800;">${ch.epithet}</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--jade); font-weight:700; margin-top:3px;">
+                    ${ch.passiveTitle} · ${ch.passiveDesc}
+                  </div>
+                  <div class="char-stat-bars">
+                    <div class="char-meter">
+                      <div class="char-meter-head"><span>气血</span><strong>${ch.baseHp}</strong></div>
+                      <div class="char-meter-track">
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseHp / 155) * 100))}%; background:linear-gradient(90deg,#2bb87c,#66e6a8);"></div>
                       </div>
                     </div>
+                    <div class="char-meter">
+                      <div class="char-meter-head"><span>身法</span><strong>${ch.baseSpeed}</strong></div>
+                      <div class="char-meter-track">
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseSpeed / 250) * 100))}%; background:linear-gradient(90deg,#2c8cd6,#70c8ff);"></div>
+                      </div>
+                    </div>
+                    <div class="char-meter">
+                      <div class="char-meter-head"><span>剑速</span><strong>${ch.baseOrbitSpeed.toFixed(2)}</strong></div>
+                      <div class="char-meter-track">
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseOrbitSpeed / 2.65) * 100))}%; background:linear-gradient(90deg,#d98a1c,#f7cf60);"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                    ${
+                      selected
+                        ? `<span style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--jade); font-weight:800; padding:6px 10px; border-radius:9px; background:rgba(25,135,100,0.1);"><span class="svg-ico" style="width:14px;height:14px;">${ICONS.check}</span>已出战</span>`
+                        : unlocked
+                          ? `<button class="mini-btn secondary" style="width:100%;" data-action="select-char" data-id="${ch.id}">选择出战</button>`
+                          : `<button class="mini-btn" style="width:100%;" data-action="unlock-char" data-id="${ch.id}" ${save.spiritStones < ch.cost ? 'disabled' : ''}>${ch.cost} 灵石解锁</button>`
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <div class="hero-strip">
+                ${CHARACTERS.map((item) => {
+                  const itemUnlocked = save.unlockedCharacters.includes(item.id);
+                  const itemSelected = save.selectedCharacterId === item.id;
+                  const previewing = item.id === ch.id;
+                  const tagHtml = itemSelected
+                    ? `<span class="hero-thumb-tag">出战</span>`
+                    : !itemUnlocked
+                      ? `<span class="hero-thumb-tag locked">锁</span>`
+                      : '';
+                  return `
+                    <button class="hero-thumb-btn ${previewing ? 'previewing' : ''}" data-action="preview-char" data-id="${item.id}">
+                      ${tagHtml}
+                      <div class="hero-thumb-img" style="background:radial-gradient(circle,${item.primaryHex}44,${item.robeHex});">
+                        <img src="${getCharacterPortraitUrl(item.id)}" alt="${item.name}" />
+                      </div>
+                      <span class="hero-thumb-name">${item.name}</span>
+                    </button>
                   `;
                 }).join('')}
               </div>
@@ -479,7 +689,7 @@ export class UIManager {
                       <div class="row-between">
                         <div style="min-width:0;">
                           <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
-                          <div style="font-size:11px; color:var(--ink-sub); margin-top:3px;">${up.desc}（${up.perLevelLabel}）</div>
+                          <div style="font-size:11px; color:var(--ink-sub); margin-top:2px;">每级 ${up.perLevelLabel}</div>
                           <div class="level-pips">${pips}</div>
                         </div>
                         ${
@@ -516,7 +726,7 @@ export class UIManager {
               ${
                 this.codexTab === 'swords'
                   ? `
-                  <div class="section-heading">七品剑阶（同阶 4 剑自动凝练升阶）</div>
+                  <div class="section-heading">七品剑阶 · 4合1凝练</div>
                   <div class="item-list" style="margin-bottom:14px;">
                     ${QUALITIES.map((q) => {
                       const found = save.discoveredQualities.includes(q.tier);
@@ -528,16 +738,16 @@ export class UIManager {
                           </div>
                           <div style="flex:1; min-width:0;">
                             <div class="row-between">
-                              <span style="font-weight:800; font-size:13px; color:${paperQualityInk};">${q.name}飞剑</span>
-                              <span style="font-size:11px; color:var(--ink-muted);">战力 ${q.powerValue}</span>
+                              <span style="font-weight:800; font-size:13px; color:${paperQualityInk};">${q.name}</span>
+                              <span style="font-size:11px; color:var(--ink-muted);">战力 ${q.powerValue} · 攻 ${q.atkMult}x</span>
                             </div>
-                            <div style="font-size:11px; color:var(--ink-sub); margin-top:3px; line-height:1.38;">${found ? q.lore : '战斗中拾取或凝练后点亮图鉴。'}</div>
+                            <div style="font-size:11px; color:var(--ink-sub); margin-top:2px;">${found ? `已收录 · 耐久 ${q.durabilityMult}x` : '未收录'}</div>
                           </div>
                         </div>
                       `;
                     }).join('')}
                   </div>
-                  <div class="section-heading" style="color:var(--jade);">七大武林神兵（刀剑双绝）</div>
+                  <div class="section-heading" style="color:var(--jade);">七大神兵 · 刀剑双绝</div>
                   <div class="item-list">
                     ${SWORD_TYPE_LIST.map((el) => {
                       const found = save.discoveredElements.includes(el.id);
@@ -628,50 +838,46 @@ export class UIManager {
         </div>
 
         <div class="setting-row">
-          <span>武林背景配乐 (BGM)</span>
-          <button class="toggle-chip ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music">${s.musicEnabled ? '开启' : '静音'}</button>
+          <span>背景音乐</span>
+          <button class="ui-switch ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music" role="switch" aria-checked="${s.musicEnabled}"><span class="ui-switch-knob"></span></button>
         </div>
         <div class="setting-row">
-          <span>刀剑战斗音效</span>
-          <button class="toggle-chip ${s.soundEnabled ? 'on' : ''}" data-action="toggle-sound">${s.soundEnabled ? '开启' : '静音'}</button>
+          <span>战斗音效</span>
+          <button class="ui-switch ${s.soundEnabled ? 'on' : ''}" data-action="toggle-sound" role="switch" aria-checked="${s.soundEnabled}"><span class="ui-switch-knob"></span></button>
         </div>
         <div class="setting-row">
-          <span>国风中文配音</span>
-          <button class="toggle-chip ${s.voiceEnabled ? 'on' : ''}" data-action="toggle-voice">${s.voiceEnabled ? '开启' : '静音'}</button>
+          <span>中文配音</span>
+          <button class="ui-switch ${s.voiceEnabled ? 'on' : ''}" data-action="toggle-voice" role="switch" aria-checked="${s.voiceEnabled}"><span class="ui-switch-knob"></span></button>
         </div>
         <div class="setting-row">
-          <span>触觉震动反馈</span>
-          <button class="toggle-chip ${s.vibration ? 'on' : ''}" data-action="toggle-vibration">${s.vibration ? '开启' : '关闭'}</button>
+          <span>震动反馈</span>
+          <button class="ui-switch ${s.vibration ? 'on' : ''}" data-action="toggle-vibration" role="switch" aria-checked="${s.vibration}"><span class="ui-switch-knob"></span></button>
         </div>
         <div class="setting-row">
-          <span>画质与同屏飞剑上限</span>
+          <span>画质</span>
           <button class="toggle-chip on" data-action="cycle-graphics">${gfxLabels[s.graphics]}</button>
         </div>
         <div class="setting-row">
-          <span>虚拟摇杆模式</span>
-          <button class="toggle-chip on" data-action="toggle-joystick">${s.joystickMode === 'floating' ? '浮动跟随' : '固定左下'}</button>
+          <span>摇杆</span>
+          <button class="toggle-chip on" data-action="toggle-joystick">${s.joystickMode === 'floating' ? '浮动' : '固定'}</button>
         </div>
         <div class="setting-row" style="border-bottom:none;">
-          <span>显示伤害飘字</span>
-          <button class="toggle-chip ${s.showDamageNumbers ? 'on' : ''}" data-action="toggle-dmg">${s.showDamageNumbers ? '显示' : '隐藏'}</button>
+          <span>伤害数字</span>
+          <button class="ui-switch ${s.showDamageNumbers ? 'on' : ''}" data-action="toggle-dmg" role="switch" aria-checked="${s.showDamageNumbers}"><span class="ui-switch-knob"></span></button>
         </div>
 
         ${
           isPause
             ? `
             <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
-              <button class="primary-cta" style="height:46px; font-size:17px;" data-action="resume-battle">继续御剑</button>
+              <button class="primary-cta full" style="height:46px; font-size:17px;" data-action="resume-battle">继续战斗</button>
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                 <button class="mini-btn secondary" style="padding:11px;" data-action="start-battle">重新开局</button>
-                <button class="mini-btn danger" style="padding:11px;" data-action="quit-to-home">退出本局</button>
+                <button class="mini-btn danger" style="padding:11px;" data-action="quit-to-home">退出</button>
               </div>
             </div>
           `
-            : `
-            <div style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(29,53,42,0.08); font-size:11px; color:var(--ink-sub); line-height:1.55;">
-              操作指引：单手任意滑动控向，右下角触发「冲刺 / 万剑 / 护体」；电脑端支持 WASD + Space / E / Q。
-            </div>
-          `
+            : ''
         }
       `;
 
@@ -730,6 +936,7 @@ export class UIManager {
           }
           case 'open-characters':
             soundEngine.playUiClick();
+            this.previewCharId = saveManager.get().selectedCharacterId;
             this.modal = 'characters';
             this.render();
             break;
@@ -757,6 +964,11 @@ export class UIManager {
             break;
           case 'close-modal':
             soundEngine.playUiClick();
+            if (this.modal === 'characters') {
+              const equipped = saveManager.get().selectedCharacterId;
+              this.previewCharId = equipped;
+              gameBridge.emit('previewCharacter', equipped);
+            }
             this.modal = 'none';
             this.render();
             break;
@@ -765,9 +977,19 @@ export class UIManager {
             this.codexTab = el.dataset.tab === 'records' ? 'records' : 'swords';
             this.render();
             break;
+          case 'preview-char':
+            soundEngine.playUiClick();
+            if (el.dataset.id) {
+              this.previewCharId = el.dataset.id;
+              gameBridge.emit('previewCharacter', el.dataset.id);
+              soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
+              this.render();
+            }
+            break;
           case 'select-char':
             soundEngine.playUiClick();
             if (el.dataset.id) {
+              this.previewCharId = el.dataset.id;
               saveManager.selectCharacter(el.dataset.id);
               gameBridge.emit('previewCharacter', el.dataset.id);
               soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
@@ -777,6 +999,7 @@ export class UIManager {
           case 'unlock-char': {
             const ch = CHARACTERS.find((c) => c.id === el.dataset.id);
             if (ch && saveManager.unlockCharacter(ch.id, ch.cost)) {
+              this.previewCharId = ch.id;
               soundEngine.playBreakthrough();
               gameBridge.emit('previewCharacter', ch.id);
               soundEngine.playVoice(`char_${ch.id}` as VoiceId, 4, 0);
@@ -795,6 +1018,20 @@ export class UIManager {
           case 'pause-battle':
             soundEngine.playUiClick();
             gameBridge.emit('setPaused', true);
+            break;
+          case 'open-leaderboard':
+            soundEngine.playUiClick();
+            if (this.screen === 'battle' && this.modal === 'none') {
+              this.modal = 'leaderboard';
+              gameBridge.emit('setPaused', true);
+              this.render();
+            }
+            break;
+          case 'close-leaderboard':
+            soundEngine.playUiClick();
+            this.modal = 'none';
+            gameBridge.emit('setPaused', false);
+            this.render();
             break;
           case 'resume-battle':
             soundEngine.playUiClick();
@@ -818,6 +1055,19 @@ export class UIManager {
               gameBridge.emit('selectTalent', el.dataset.id);
             }
             break;
+          case 'toggle-quick-audio': {
+            const s = saveManager.get().settings;
+            const turnOn = !(s.musicEnabled || s.soundEnabled || s.voiceEnabled);
+            saveManager.updateSettings({
+              musicEnabled: turnOn,
+              soundEnabled: turnOn,
+              voiceEnabled: turnOn,
+            });
+            soundEngine.syncMixerGains();
+            if (turnOn) soundEngine.playUiClick();
+            this.render();
+            break;
+          }
           case 'toggle-music': {
             const s = saveManager.get().settings;
             saveManager.updateSettings({ musicEnabled: !s.musicEnabled });
@@ -865,6 +1115,11 @@ export class UIManager {
             this.render();
             break;
           }
+          case 'toggle-minimap':
+            soundEngine.playUiClick();
+            this.minimapCollapsed = !this.minimapCollapsed;
+            this.render();
+            break;
           case 'toggle-dmg': {
             const cur = saveManager.get().settings.showDamageNumbers;
             saveManager.updateSettings({ showDamageNumbers: !cur });
@@ -881,6 +1136,7 @@ export class UIManager {
       const realmTag = q('hud-realm');
       if (realmTag) {
         this.hudRefs = {
+          avatarWrap: q('hud-avatar-wrap')!,
           realmTag,
           powerVal: q('hud-power')!,
           hpFill: q('hud-hp-fill')!,
@@ -893,13 +1149,16 @@ export class UIManager {
           rankBox: q('hud-rank')!,
           eventBanner: q('hud-event-banner')!,
           dangerOverlay: q('hud-danger')!,
+          lowHpOverlay: q('hud-lowhp')!,
           toastStack: q('hud-toasts')!,
+          streakSlot: q('hud-killstreak'),
           dashBtn: q<HTMLButtonElement>('btn-dash')!,
           burstBtn: q<HTMLButtonElement>('btn-burst')!,
           shieldBtn: q<HTMLButtonElement>('btn-shield')!,
           dashCd: q('cd-dash')!,
           burstCd: q('cd-burst')!,
           shieldCd: q('cd-shield')!,
+          minimapCanvas: q<HTMLCanvasElement>('hud-minimap-canvas'),
         };
       }
     }
@@ -909,10 +1168,18 @@ export class UIManager {
     const r = this.hudRefs;
     if (!r) return;
 
+    const hpRatio = Math.max(0, Math.min(1, snap.hp / Math.max(1, snap.maxHp)));
+    r.avatarWrap.style.borderColor = snap.realmColor;
     r.realmTag.textContent = snap.realmName;
     r.realmTag.style.color = snap.realmColor;
     r.powerVal.textContent = `${snap.power}`;
-    r.hpFill.style.width = `${Math.max(0, Math.min(100, (snap.hp / Math.max(1, snap.maxHp)) * 100))}%`;
+    r.hpFill.style.width = `${hpRatio * 100}%`;
+    r.hpFill.style.background =
+      hpRatio <= 0.3
+        ? 'linear-gradient(90deg, #e03542, #ff6b72)'
+        : hpRatio <= 0.55
+          ? 'linear-gradient(90deg, #e89624, #ffd166)'
+          : 'linear-gradient(90deg, #33d18d, #79f7be)';
     r.realmFill.style.width = `${Math.round(snap.nextRealmProgress * 100)}%`;
     r.swordCount.textContent = `${snap.swordCount}剑 · ${snap.kills}斩`;
     r.hpText.textContent = `${snap.hp}/${snap.maxHp}`;
@@ -923,46 +1190,314 @@ export class UIManager {
     r.centerCapsule.classList.toggle('shrinking', snap.safeZoneShrinking);
 
     r.dangerOverlay.style.display = snap.inDangerZone ? 'block' : 'none';
+    r.lowHpOverlay.style.display = snap.hp > 0 && hpRatio <= 0.3 && !snap.inDangerZone ? 'block' : 'none';
 
-    r.rankBox.innerHTML = snap.leaderboard
-      .slice(0, 3)
-      .map(
-        (entry, idx) => `
+    const top3 = snap.leaderboard.slice(0, 3);
+    const playerIdx = snap.leaderboard.findIndex((e) => e.isPlayer);
+    const playerRowExtra =
+      playerIdx >= 3
+        ? `<div class="rank-row-sep"></div>
+           <div class="rank-row me">
+             <span>${playerIdx + 1}.${snap.leaderboard[playerIdx].name.slice(0, 4)}</span>
+             <span>${snap.leaderboard[playerIdx].power}</span>
+           </div>`
+        : '';
+
+    r.rankBox.innerHTML =
+      top3
+        .map(
+          (entry, idx) => `
           <div class="rank-row ${entry.isPlayer ? 'me' : ''}">
             <span>${idx + 1}.${entry.name.slice(0, 4)}</span>
             <span>${entry.power}</span>
           </div>
         `
-      )
-      .join('');
+        )
+        .join('') +
+      playerRowExtra +
+      `<div class="hud-rank-footer">总榜 ▸</div>`;
 
     if (snap.activeEventBanner) {
       r.eventBanner.style.display = 'block';
       r.eventBanner.style.borderColor = snap.activeEventBanner.color;
       r.eventBanner.innerHTML = `
         <div style="font-size:12px; font-weight:800; color:${snap.activeEventBanner.color};">${snap.activeEventBanner.title}</div>
-        <div style="font-size:10px; color:var(--text-light-sub); margin-top:1px;">${snap.activeEventBanner.subtitle}</div>
+        ${
+          snap.activeEventBanner.subtitle
+            ? `<div style="font-size:10px; color:var(--text-light-sub); margin-top:1px;">${snap.activeEventBanner.subtitle}</div>`
+            : ''
+        }
       `;
     } else {
       r.eventBanner.style.display = 'none';
     }
 
-    this.patchCooldown(r.dashCd, snap.dashCdRatio, 4.2);
-    this.patchCooldown(r.burstCd, snap.burstCdRatio, 11.0);
-    this.patchCooldown(r.shieldCd, snap.shieldCdRatio, 13.0);
+    this.prevDashCooling = this.patchCooldown(r.dashBtn, r.dashCd, snap.dashCdRatio, 4.2, this.prevDashCooling);
+    this.prevBurstCooling = this.patchCooldown(r.burstBtn, r.burstCd, snap.burstCdRatio, 11.0, this.prevBurstCooling);
+    this.prevShieldCooling = this.patchCooldown(r.shieldBtn, r.shieldCd, snap.shieldCdRatio, 13.0, this.prevShieldCooling);
 
     r.burstBtn.classList.toggle('active-glow', snap.burstActive);
     r.shieldBtn.classList.toggle('active-glow', snap.shieldActive);
+
+    if (r.minimapCanvas) {
+      this.drawMinimap(r.minimapCanvas, snap);
+    }
   }
 
-  private patchCooldown(maskEl: HTMLElement, ratio: number, refSec: number): void {
-    if (ratio > 0.01) {
+  private drawMinimap(canvas: HTMLCanvasElement, snap: HudSnapshot): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const mm = snap.minimap;
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const drawR = w * 0.45;
+    const scale = drawR / Math.max(1, mm.mapRadius);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+
+    // Circular clip
+    ctx.beginPath();
+    ctx.arc(cx, cy, drawR + 3, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Subtle 4-quadrant biome tint washes (NW Peach, NE Bamboo, SW Stone Crag, SE Maple)
+    const biomeWashes: Array<{ a0: number; a1: number; fill: string }> = [
+      { a0: Math.PI, a1: Math.PI * 1.5, fill: 'rgba(247, 178, 196, 0.14)' },
+      { a0: Math.PI * 1.5, a1: Math.PI * 2, fill: 'rgba(66, 214, 152, 0.12)' },
+      { a0: Math.PI * 0.5, a1: Math.PI, fill: 'rgba(148, 178, 186, 0.14)' },
+      { a0: 0, a1: Math.PI * 0.5, fill: 'rgba(235, 148, 66, 0.14)' },
+    ];
+    for (const bw of biomeWashes) {
+      ctx.fillStyle = bw.fill;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, drawR + 2, bw.a0, bw.a1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle compass rings & central martial arts plaza (glows gold when Spirit-Gathering is active!)
+    ctx.strokeStyle = 'rgba(245, 206, 107, 0.2)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, drawR * 0.65, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const plazaR = Math.max(9, 250 * scale);
+    ctx.fillStyle = mm.plazaActive ? 'rgba(255, 224, 102, 0.42)' : 'rgba(235, 224, 194, 0.22)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, plazaR, 0, Math.PI * 2);
+    ctx.fill();
+    if (mm.plazaActive) {
+      ctx.strokeStyle = '#ffe47a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, plazaR + 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 4 Healing Springs (jade water rings)
+    for (let i = 0; i < mm.springs.length; i++) {
+      const sp = mm.springs[i];
+      const sx = cx + sp.x * scale;
+      const sy = cy + sp.y * scale;
+      ctx.fillStyle = 'rgba(66, 232, 188, 0.38)';
+      ctx.strokeStyle = 'rgba(130, 255, 220, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 6 Wind Boost Arrays (crisp cyan diamonds when ready, faint dots while cooling)
+    for (let i = 0; i < mm.windPads.length; i++) {
+      const wp = mm.windPads[i];
+      const wx = cx + wp.x * scale;
+      const wy = cy + wp.y * scale;
+      if (wp.ready) {
+        ctx.fillStyle = '#8efcf0';
+        ctx.beginPath();
+        ctx.moveTo(wx, wy - 3.6);
+        ctx.lineTo(wx + 3.6, wy);
+        ctx.lineTo(wx, wy + 3.6);
+        ctx.lineTo(wx - 3.6, wy);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(142, 252, 240, 0.28)';
+        ctx.beginPath();
+        ctx.arc(wx, wy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Subtle N/S/E/W compass ticks
+    ctx.strokeStyle = 'rgba(245, 206, 107, 0.32)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (drawR - 8), cy + Math.sin(a) * (drawR - 8));
+      ctx.lineTo(cx + Math.cos(a) * drawR, cy + Math.sin(a) * drawR);
+      ctx.stroke();
+    }
+
+    // Shrinking safe zone overlay (Battle Royale mode)
+    if (mm.hasShrinkZone) {
+      const zx = cx + mm.safeZoneX * scale;
+      const zy = cy + mm.safeZoneY * scale;
+      const zr = Math.max(4, mm.safeZoneRadius * scale);
+
+      // Tint danger area outside safe zone in translucent crimson
+      ctx.save();
+      ctx.fillStyle = 'rgba(220, 38, 68, 0.24)';
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.arc(zx, zy, zr, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.restore();
+
+      // Current safe zone ring
+      ctx.strokeStyle = 'rgba(255, 90, 118, 0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(zx, zy, zr, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Next target safe zone preview ring when shrinking
+      if (mm.targetZoneRadius < mm.safeZoneRadius - 10) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(255, 232, 160, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(zx, zy, Math.max(3, mm.targetZoneRadius * scale), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Rare Tier 4+ dropped weapons on the ground
+    for (let i = 0; i < mm.rareSwords.length; i++) {
+      const rs = mm.rareSwords[i];
+      ctx.fillStyle = rs.color;
+      ctx.beginPath();
+      ctx.arc(cx + rs.x * scale, cy + rs.y * scale, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Landmarks: Spirit Chest (golden diamond) & Sword Tomb (cyan double ring)
+    for (let i = 0; i < mm.landmarks.length; i++) {
+      const lm = mm.landmarks[i];
+      const lx = cx + lm.x * scale;
+      const ly = cy + lm.y * scale;
+      if (lm.kind === 'chest') {
+        ctx.fillStyle = '#ffd84d';
+        ctx.strokeStyle = '#6e3a00';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly - 5.5);
+        ctx.lineTo(lx + 5.5, ly);
+        ctx.lineTo(lx, ly + 5.5);
+        ctx.lineTo(lx - 5.5, ly);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#5ee8dc';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 5.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#d4fffa';
+        ctx.beginPath();
+        ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Enemies color-coded by relative threat
+    for (let i = 0; i < mm.enemies.length; i++) {
+      const e = mm.enemies[i];
+      const ex = cx + e.x * scale;
+      const ey = cy + e.y * scale;
+      if (e.threat === 'boss') {
+        ctx.fillStyle = '#ff335c';
+        ctx.strokeStyle = '#ffd84d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (e.threat === 'strong') {
+        ctx.fillStyle = 'rgba(255, 56, 92, 0.34)';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff385c';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 4.0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.threat === 'even') {
+        ctx.fillStyle = '#ff7b3b';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#ffcf5c';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player directional marker (bright white-gold chevron)
+    const px = cx + mm.playerX * scale;
+    const py = cy + mm.playerY * scale;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(mm.playerAngle);
+    ctx.fillStyle = '#62f5c8';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(7.5, 0);
+    ctx.lineTo(-5.2, -5.0);
+    ctx.lineTo(-2.6, 0);
+    ctx.lineTo(-5.2, 5.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  private patchCooldown(
+    btnEl: HTMLButtonElement,
+    maskEl: HTMLElement,
+    ratio: number,
+    refSec: number,
+    wasCooling: boolean
+  ): boolean {
+    const isCooling = ratio > 0.01;
+    if (isCooling) {
       maskEl.style.display = 'flex';
       maskEl.style.setProperty('--cd-deg', `${Math.round(Math.min(1, ratio) * 360)}deg`);
       maskEl.textContent = `${Math.ceil(ratio * refSec)}`;
     } else {
       maskEl.style.display = 'none';
+      if (wasCooling) {
+        btnEl.classList.remove('ready-flash');
+        void btnEl.offsetWidth;
+        btnEl.classList.add('ready-flash');
+      }
     }
+    return isCooling;
   }
 
   private renderToasts(): void {

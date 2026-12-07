@@ -157,8 +157,14 @@ class SaveManagerImpl {
     swordsDevoured: number;
     survivalSec: number;
     realmIndex: number;
-  }): { earnedStones: number; newAchievements: AchievementConfig[] } {
+  }): { earnedStones: number; newAchievements: AchievementConfig[]; isNewRecord: boolean } {
     const rec = this.data.records[params.mode];
+    const prevBestPower = rec.bestPower;
+    const prevWins = rec.wins;
+    const isNewRecord =
+      (params.peakPower > prevBestPower && prevBestPower > 0) ||
+      (params.victory && prevWins === 0);
+
     rec.gamesPlayed += 1;
     if (params.victory) rec.wins += 1;
     rec.bestPower = Math.max(rec.bestPower, Math.round(params.peakPower));
@@ -203,7 +209,7 @@ class SaveManagerImpl {
 
     this.data.spiritStones += earnedStones;
     this.save();
-    return { earnedStones, newAchievements: newlyUnlocked };
+    return { earnedStones, newAchievements: newlyUnlocked, isNewRecord };
   }
 
   public resetAll(): void {

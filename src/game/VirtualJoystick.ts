@@ -82,10 +82,12 @@ export class VirtualJoystick {
 
   private handleDown(pointer: Phaser.Input.Pointer): void {
     if (!this.enabled || this.activePointerId !== null) return;
-    // Ignore touches on top HUD or bottom-right skill buttons
+    // Ignore touches on top HUD, top-left minimap, top-right leaderboard, or bottom-right skill buttons
     const w = this.scene.cameras.main.width;
     const h = this.scene.cameras.main.height;
     if (pointer.y < 84) return;
+    if (pointer.x < 112 && pointer.y < 192) return;
+    if (pointer.x > w - 125 && pointer.y < 178) return;
     if (pointer.x > w - 165 && pointer.y > h - 220) return;
 
     this.activePointerId = pointer.id;

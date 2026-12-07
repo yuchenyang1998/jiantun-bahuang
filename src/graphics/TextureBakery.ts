@@ -12,6 +12,40 @@ export function getCultivatorTextureKey(id: string): string {
   return `cultivator_${id}`;
 }
 
+const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
+  lin_qingxuan: 'hat',
+  su_hanyue: 'ribbon',
+  lei_zhenzi: 'crown',
+  chi_yuan: 'wild',
+};
+
+const portraitUrlCache = new Map<string, string>();
+
+export function getCharacterPortraitUrl(characterId: string): string {
+  const cached = portraitUrlCache.get(characterId);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return '';
+  const ch = CHARACTERS.find((c) => c.id === characterId) ?? CHARACTERS[0];
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 180;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  TextureBakery.drawCultivatorArt(
+    ctx,
+    160,
+    180,
+    ch.primaryHex,
+    ch.accentHex,
+    ch.robeHex,
+    HERO_STYLE_BY_ID[ch.id] ?? 'hat',
+    false
+  );
+  const url = canvas.toDataURL('image/png');
+  portraitUrlCache.set(characterId, url);
+  return url;
+}
+
 export class TextureBakery {
   public static bakeAll(scene: Phaser.Scene): void {
     if (scene.textures.exists('arena_tile')) return;
@@ -509,6 +543,191 @@ export class TextureBakery {
       ctx.textBaseline = 'middle';
       ctx.fillText('剑', cx, baseY - 37);
     });
+
+    // 6. Crimson Maple Tree (赤枫古树 — SE Biome)
+    this.createCanvas(scene, 'prop_maple', 112, 128, (ctx, w, h) => {
+      const cx = w / 2;
+      const baseY = h - 18;
+
+      ctx.fillStyle = 'rgba(28, 44, 24, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 4, baseY + 4, 34, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Trunk
+      ctx.fillStyle = '#633c26';
+      ctx.strokeStyle = '#331c10';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, baseY + 2);
+      ctx.quadraticCurveTo(cx - 4, baseY - 22, cx - 10, baseY - 46);
+      ctx.lineTo(cx + 8, baseY - 46);
+      ctx.quadraticCurveTo(cx + 5, baseY - 20, cx + 10, baseY + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Layered autumn vermilion / amber maple foliage clouds
+      const puffs = [
+        { x: cx - 22, y: baseY - 56, r: 22, c: '#c93822' },
+        { x: cx + 22, y: baseY - 54, r: 21, c: '#d94826' },
+        { x: cx, y: baseY - 72, r: 27, c: '#e85a2b' },
+        { x: cx - 10, y: baseY - 62, r: 19, c: '#f27c2e' },
+        { x: cx + 13, y: baseY - 66, r: 18, c: '#f79b36' },
+      ];
+      for (const p of puffs) {
+        ctx.fillStyle = p.c;
+        ctx.strokeStyle = '#6e1e12';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Bright maple highlight flecks
+      ctx.fillStyle = '#ffd166';
+      for (const [dx, dy] of [[-12, -74], [8, -78], [18, -58], [-22, -56], [2, -60]]) {
+        ctx.beginPath();
+        ctx.arc(cx + dx, baseY + dy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // 7. Ancient Sword Crag Boulder (苍石剑崖 — SW Biome)
+    this.createCanvas(scene, 'prop_rock', 104, 108, (ctx, w, h) => {
+      const cx = w / 2;
+      const baseY = h - 16;
+
+      ctx.fillStyle = 'rgba(20, 44, 30, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 3, baseY + 4, 36, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Layered jagged slate boulders
+      ctx.fillStyle = '#7c8d84';
+      ctx.strokeStyle = '#2d3b34';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 34, baseY);
+      ctx.lineTo(cx - 26, baseY - 34);
+      ctx.lineTo(cx - 4, baseY - 50);
+      ctx.lineTo(cx + 22, baseY - 38);
+      ctx.lineTo(cx + 34, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Lighter sunlit facet
+      ctx.fillStyle = '#a3b5ab';
+      ctx.beginPath();
+      ctx.moveTo(cx - 24, baseY - 32);
+      ctx.lineTo(cx - 4, baseY - 48);
+      ctx.lineTo(cx + 6, baseY - 14);
+      ctx.lineTo(cx - 18, baseY - 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Moss patch
+      ctx.fillStyle = '#539962';
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, baseY - 8, 12, 5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ancient broken sword planted into the crag
+      ctx.save();
+      ctx.translate(cx + 6, baseY - 44);
+      ctx.rotate(0.18);
+      ctx.fillStyle = '#d4e2e8';
+      ctx.strokeStyle = '#2d3b34';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(-2.5, -18, 5, 22);
+      ctx.strokeRect(-2.5, -18, 5, 22);
+      ctx.fillStyle = '#d9a441';
+      ctx.fillRect(-9, -20, 18, 4.5);
+      ctx.strokeRect(-9, -20, 18, 4.5);
+      ctx.fillStyle = '#593320';
+      ctx.fillRect(-2, -31, 4, 11);
+      ctx.restore();
+    });
+
+    // 8. Wind Boost Array Rune (御风阵眼 — Tactical Speed Pad)
+    this.createCanvas(scene, 'prop_wind_array', 124, 124, (ctx, w, h) => {
+      const cx = w / 2;
+      const cy = h / 2;
+
+      const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 58);
+      glow.addColorStop(0, 'rgba(110, 248, 224, 0.52)');
+      glow.addColorStop(0.65, 'rgba(66, 214, 198, 0.22)');
+      glow.addColorStop(1, 'rgba(66, 214, 198, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer rune ring
+      ctx.strokeStyle = 'rgba(140, 255, 236, 0.9)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = 'rgba(255, 232, 140, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 3 swirling wind gale arcs
+      ctx.strokeStyle = '#e8fffb';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const a0 = (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 26, a0, a0 + 1.15);
+        ctx.stroke();
+      }
+
+      // Inner jade core medallion
+      ctx.fillStyle = 'rgba(16, 62, 54, 0.78)';
+      ctx.strokeStyle = '#7bf5e2';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e6fffb';
+      ctx.font = 'bold 17px "Songti SC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('风', cx, cy + 1);
+    });
+
+    // 9. Healing Spring Aura Halo (灵泉疗伤光环)
+    this.createCanvas(scene, 'prop_spring_aura', 230, 230, (ctx, w, h) => {
+      const cx = w / 2;
+      const cy = h / 2;
+      const grad = ctx.createRadialGradient(cx, cy, 62, cx, cy, 110);
+      grad.addColorStop(0, 'rgba(84, 240, 198, 0.02)');
+      grad.addColorStop(0.68, 'rgba(84, 240, 198, 0.28)');
+      grad.addColorStop(0.88, 'rgba(176, 255, 228, 0.45)');
+      grad.addColorStop(1, 'rgba(84, 240, 198, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 110, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(142, 255, 224, 0.72)';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 102, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
   }
 
   /**
@@ -831,237 +1050,518 @@ export class TextureBakery {
   }
 
   /**
-   * 2.5D Upright Comic-Ink Q-Version Wulin Heroes (正面微俯视国漫Q版大侠!)
+   * High-Detail 160×180 Guoman Q-Version Wulin Hero Renderer
+   * Features: Distinct back scabbard/celestial sash/pauldrons, layered Hanfu robes with folds,
+   * expressive sword-seal hand gesture (御剑剑诀) with glowing fingertip qi, detailed anime face/eyes,
+   * forehead frost emblem, woven bamboo hat with silk ties, twin cloud buns, thunder crown & demon headband!
    */
-  private static drawCultivatorSprite(
+  public static drawCultivatorArt(
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
     primaryHex: string,
     accentHex: string,
     robeHex: string,
-    style: 'hat' | 'ribbon' | 'crown' | 'wild' | 'boss'
+    style: 'hat' | 'ribbon' | 'crown' | 'wild' | 'boss',
+    includeShadow = true
   ): void {
     const cx = w / 2;
-    const footY = h - 18;
+    const footY = h - 22;
     const isBoss = style === 'boss';
+    const isFemale = style === 'ribbon';
     ctx.save();
 
-    // 1. Crisp grounded meadow drop shadow under boots
-    ctx.fillStyle = 'rgba(16, 48, 24, 0.38)';
-    ctx.beginPath();
-    ctx.ellipse(cx, footY + 3, isBoss ? 30 : 24, isBoss ? 12 : 9.5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 1. Grounded drop shadow
+    if (includeShadow) {
+      ctx.fillStyle = 'rgba(14, 44, 22, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(cx, footY + 5, isBoss ? 40 : 31, isBoss ? 14 : 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // 2. Fluttering back cape / ribbon behind hero
-    ctx.fillStyle = style === 'boss' ? '#9e1929' : accentHex;
-    ctx.strokeStyle = '#1b1612';
-    ctx.lineWidth = 2.4;
+    // 2. Signature Back Gear & Flowing Silhouette (Scabbard / Celestial Ribbon / Demon Cape)
+    if (style === 'hat') {
+      // Diagonal bamboo-jade sword scabbard strapped across back (背后青竹剑鞘)
+      ctx.save();
+      ctx.translate(cx, footY - 56);
+      ctx.rotate(-0.62);
+      ctx.fillStyle = '#1d5444';
+      ctx.strokeStyle = '#181412';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-7, -54, 14, 96, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Gold scabbard bands & hilt sticking out top-left
+      ctx.fillStyle = '#f4cb66';
+      ctx.fillRect(-7, -42, 14, 6);
+      ctx.fillRect(-7, 22, 14, 6);
+      ctx.fillStyle = '#24302c';
+      ctx.fillRect(-4, -70, 8, 16);
+      ctx.strokeRect(-4, -70, 8, 16);
+      ctx.beginPath();
+      ctx.arc(0, -72, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#f4cb66';
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'ribbon') {
+      // Sweeping translucent celestial silk ribbon arch behind shoulders (仙女霓裳飘带)
+      ctx.save();
+      ctx.strokeStyle = '#182433';
+      ctx.lineWidth = 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 48, footY - 12);
+      ctx.bezierCurveTo(cx - 56, footY - 90, cx + 56, footY - 90, cx + 48, footY - 12);
+      ctx.stroke();
+
+      const ribGrad = ctx.createLinearGradient(cx - 48, footY - 88, cx + 48, footY - 12);
+      ribGrad.addColorStop(0, '#c7f6ff');
+      ribGrad.addColorStop(0.5, primaryHex);
+      ribGrad.addColorStop(1, '#e8fbff');
+      ctx.strokeStyle = ribGrad;
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'crown') {
+      // Crackling purple-gold lightning halo rings behind shoulders
+      ctx.save();
+      ctx.strokeStyle = '#c494ff';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(cx, footY - 62, 42, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else if (style === 'wild') {
+      // Diagonal crimson-gold heavy saber strapped across back
+      ctx.save();
+      ctx.translate(cx, footY - 56);
+      ctx.rotate(0.68);
+      ctx.fillStyle = '#5e141e';
+      ctx.strokeStyle = '#181010';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-8, -56);
+      ctx.quadraticCurveTo(14, -46, 12, 34);
+      ctx.lineTo(-8, 38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd05c';
+      ctx.beginPath();
+      ctx.arc(0, -64, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'boss') {
+      // Grand Demon-Lord Golden Halo & Crimson Cloak
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, footY - 72, 48, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Flowing back cape / split robe tails
+    ctx.fillStyle = isBoss ? '#8c1222' : robeHex;
+    ctx.strokeStyle = '#191411';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(cx - 14, footY - 34);
-    ctx.quadraticCurveTo(cx - 32, footY - 14, cx - 22, footY - 2);
-    ctx.lineTo(cx - 8, footY - 10);
+    ctx.moveTo(cx - 22, footY - 54);
+    ctx.quadraticCurveTo(cx - 44, footY - 22, cx - 34, footY - 2);
+    ctx.quadraticCurveTo(cx, footY + 4, cx + 34, footY - 2);
+    ctx.quadraticCurveTo(cx + 44, footY - 22, cx + 22, footY - 54);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.moveTo(cx + 14, footY - 34);
-    ctx.quadraticCurveTo(cx + 32, footY - 14, cx + 22, footY - 2);
-    ctx.lineTo(cx + 8, footY - 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // 3. Martial-arts boots
-    ctx.fillStyle = '#241f1c';
+    // 3. Stance Boots with white martial wraps
+    ctx.fillStyle = '#241e1b';
     ctx.strokeStyle = '#14100d';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.ellipse(cx - 8, footY - 2, 6.5, 4.5, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 8, footY - 2, 6.5, 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 12, footY - 3, 9, 6, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(cx + 12, footY - 3, 9, 6, 0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // 4. Layered cross-collar Wulin robe (交领汉服劲装)
-    const robeGrad = ctx.createLinearGradient(cx, footY - 46, cx, footY - 4);
+    // 4. Layered Hanfu Robe Torso with clean folds & white-gold inner trim
+    const robeGrad = ctx.createLinearGradient(cx, footY - 64, cx, footY - 6);
     robeGrad.addColorStop(0, primaryHex);
-    robeGrad.addColorStop(1, robeHex);
+    robeGrad.addColorStop(0.55, robeHex);
+    robeGrad.addColorStop(1, '#12211d');
     ctx.fillStyle = robeGrad;
-    ctx.strokeStyle = '#1b1612';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#191411';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(cx - 13, footY - 40);
-    ctx.lineTo(cx + 13, footY - 40);
-    ctx.quadraticCurveTo(cx + 22, footY - 22, cx + 19, footY - 6);
-    ctx.quadraticCurveTo(cx, footY - 1, cx - 19, footY - 6);
-    ctx.quadraticCurveTo(cx - 22, footY - 22, cx - 13, footY - 40);
+    ctx.moveTo(cx - 19, footY - 58);
+    ctx.lineTo(cx + 19, footY - 58);
+    ctx.quadraticCurveTo(cx + 30, footY - 30, cx + 26, footY - 8);
+    ctx.quadraticCurveTo(cx, footY - 2, cx - 26, footY - 8);
+    ctx.quadraticCurveTo(cx - 30, footY - 30, cx - 19, footY - 58);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Crisp white-gold inner lapel V-trim & waist sash
-    ctx.strokeStyle = '#fff6dc';
-    ctx.lineWidth = 2.6;
+    // Crisp cel-shaded center front robe panel
+    ctx.fillStyle = isFemale ? '#f4fbff' : '#fff7e3';
+    ctx.strokeStyle = '#191411';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx - 9, footY - 40);
-    ctx.lineTo(cx + 4, footY - 24);
-    ctx.moveTo(cx + 9, footY - 40);
-    ctx.lineTo(cx - 1, footY - 28);
+    ctx.moveTo(cx - 12, footY - 58);
+    ctx.lineTo(cx + 12, footY - 58);
+    ctx.lineTo(cx + 4, footY - 32);
+    ctx.lineTo(cx - 4, footY - 32);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
 
-    // Waist belt + jade/gold buckle
-    ctx.fillStyle = '#241d19';
-    ctx.fillRect(cx - 15, footY - 24, 30, 6);
-    ctx.strokeStyle = '#1b1612';
-    ctx.lineWidth = 1.6;
-    ctx.strokeRect(cx - 15, footY - 24, 30, 6);
+    // Crossed lapel trim lines
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 13, footY - 57);
+    ctx.lineTo(cx + 5, footY - 34);
+    ctx.moveTo(cx + 13, footY - 57);
+    ctx.lineTo(cx - 2, footY - 41);
+    ctx.stroke();
+
+    // Waist Sash Belt + Dangling Jade Pendant (玉佩流苏)
+    ctx.fillStyle = '#241c18';
+    ctx.strokeStyle = '#18120e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 21, footY - 36, 42, 9, 3);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = accentHex;
     ctx.beginPath();
-    ctx.roundRect(cx - 4.5, footY - 25, 9, 8, 2);
+    ctx.roundRect(cx - 6, footY - 38, 12, 12, 3);
     ctx.fill();
     ctx.stroke();
 
-    // 5. Heroic Chibi Head & Expressive Eyes
-    const headY = footY - 56;
-    ctx.fillStyle = '#ffe5ca';
-    ctx.strokeStyle = '#1b1612';
-    ctx.lineWidth = 2.6;
+    // Dangling waist sash tails
+    ctx.fillStyle = accentHex;
     ctx.beginPath();
-    ctx.arc(cx, headY, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Warm cheek tint
-    ctx.fillStyle = 'rgba(242, 126, 126, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 9.5, headY + 4, 3.6, 2.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 9.5, headY + 4, 3.6, 2.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Sharp determined comic eyes with catchlight!
-    const drawEye = (ex: number) => {
-      ctx.fillStyle = '#181414';
-      ctx.beginPath();
-      ctx.ellipse(ex, headY + 1, 2.6, 3.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(ex - 0.8, headY - 0.4, 1.1, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    drawEye(cx - 6.2);
-    drawEye(cx + 6.2);
-
-    // Confident heroic eyebrows
-    ctx.strokeStyle = '#1a1512';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 10, headY - 4.5);
-    ctx.lineTo(cx - 3.5, headY - 3);
-    ctx.moveTo(cx + 10, headY - 4.5);
-    ctx.lineTo(cx + 3.5, headY - 3);
-    ctx.stroke();
-
-    // Hair bangs framing face
-    ctx.fillStyle = style === 'wild' ? '#241418' : '#1b1f26';
-    ctx.strokeStyle = '#121010';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, headY - 2, 17.5, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.lineTo(cx + 14, headY - 3);
-    ctx.lineTo(cx + 8, headY - 8);
-    ctx.lineTo(cx + 2, headY - 2);
-    ctx.lineTo(cx - 5, headY - 8);
-    ctx.lineTo(cx - 13, headY - 2);
+    ctx.moveTo(cx - 4, footY - 26);
+    ctx.lineTo(cx - 10, footY - 7);
+    ctx.lineTo(cx - 2, footY - 10);
+    ctx.closePath();
+    ctx.moveTo(cx + 4, footY - 26);
+    ctx.lineTo(cx + 10, footY - 7);
+    ctx.lineTo(cx + 2, footY - 10);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // 6. Iconic Headgear per Wulin Hero Archetype!
-    if (style === 'hat') {
-      // Wide tilted Wulin Woven Bamboo Hat (侠客竹斗笠!)
-      const hatGrad = ctx.createLinearGradient(cx, headY - 28, cx, headY - 4);
-      hatGrad.addColorStop(0, '#fae6aa');
-      hatGrad.addColorStop(0.65, '#cfa04c');
-      hatGrad.addColorStop(1, '#8c5e1f');
-      ctx.fillStyle = hatGrad;
-      ctx.strokeStyle = '#24180d';
-      ctx.lineWidth = 2.6;
+    // Armored / Layered Shoulders (护肩)
+    if (style === 'crown' || style === 'wild' || style === 'boss') {
+      ctx.fillStyle = style === 'boss' ? '#ffd84d' : accentHex;
+      ctx.strokeStyle = '#191411';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(cx, headY - 27);
-      ctx.quadraticCurveTo(cx + 20, headY - 14, cx + 31, headY - 5);
-      ctx.quadraticCurveTo(cx, headY + 2, cx - 31, headY - 5);
-      ctx.quadraticCurveTo(cx - 20, headY - 14, cx, headY - 27);
+      ctx.ellipse(cx - 22, footY - 52, 11, 7, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(cx + 22, footY - 52, 11, 7, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 5. Expressive Arms: Left hand poised at waist, Right hand raised in 御剑剑诀 (Sword Control Seal)!
+    // Left sleeve
+    ctx.fillStyle = primaryHex;
+    ctx.strokeStyle = '#191411';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 19, footY - 54);
+    ctx.quadraticCurveTo(cx - 36, footY - 44, cx - 28, footY - 28);
+    ctx.lineTo(cx - 15, footY - 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Right raised sleeve
+    ctx.beginPath();
+    ctx.moveTo(cx + 19, footY - 54);
+    ctx.quadraticCurveTo(cx + 38, footY - 48, cx + 38, footY - 62);
+    ctx.lineTo(cx + 26, footY - 66);
+    ctx.lineTo(cx + 16, footY - 44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Right hand forming Sword-Seal fingers + glowing fingertip spirit qi spark!
+    ctx.fillStyle = '#ffe5ca';
+    ctx.strokeStyle = '#191411';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx + 35, footY - 66, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing fingertip aura
+    const qiGrad = ctx.createRadialGradient(cx + 37, footY - 74, 1, cx + 37, footY - 74, 12);
+    qiGrad.addColorStop(0, '#ffffff');
+    qiGrad.addColorStop(0.45, primaryHex + 'cc');
+    qiGrad.addColorStop(1, primaryHex + '00');
+    ctx.fillStyle = qiGrad;
+    ctx.beginPath();
+    ctx.arc(cx + 37, footY - 74, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6. Sculpted Guoman Chibi Head, Expressive Eyes & Hair
+    const headY = footY - 84;
+
+    // Back long hair flow behind neck
+    ctx.fillStyle = style === 'wild' ? '#241317' : '#181c24';
+    ctx.strokeStyle = '#110f0f';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 24, headY - 2);
+    ctx.quadraticCurveTo(cx - 32, headY + 26, cx - 20, headY + 42);
+    ctx.lineTo(cx + 20, headY + 42);
+    ctx.quadraticCurveTo(cx + 32, headY + 26, cx + 24, headY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sculpted face contour (gentle chin taper instead of plain circle!)
+    ctx.fillStyle = '#ffe7ce';
+    ctx.strokeStyle = '#1a1411';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 23, headY - 4);
+    ctx.bezierCurveTo(cx - 25, headY - 28, cx + 25, headY - 28, cx + 23, headY - 4);
+    ctx.bezierCurveTo(cx + 22, headY + 17, cx + 10, headY + 24, cx, headY + 24);
+    ctx.bezierCurveTo(cx - 10, headY + 24, cx - 22, headY + 17, cx - 23, headY - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft blush & expressive hero mouth
+    ctx.fillStyle = 'rgba(245, 118, 128, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 13, headY + 9, 4.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 13, headY + 9, 4.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#8c4b3b';
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (style === 'wild' || style === 'boss') {
+      ctx.moveTo(cx - 4, headY + 14);
+      ctx.quadraticCurveTo(cx + 1, headY + 12, cx + 5, headY + 15);
+    } else {
+      ctx.moveTo(cx - 3.5, headY + 13.5);
+      ctx.quadraticCurveTo(cx, headY + 16, cx + 3.5, headY + 13.5);
+    }
+    ctx.stroke();
+
+    // Expressive detailed Guoman anime eyes with colored iris & double catchlights!
+    const irisColor =
+      style === 'ribbon'
+        ? '#39b8e6'
+        : style === 'crown'
+          ? '#9e6bff'
+          : style === 'wild' || style === 'boss'
+            ? '#e83a4b'
+            : '#227a66';
+    const drawAnimeEye = (ex: number, side: -1 | 1) => {
+      // White sclera
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(ex, headY + 3, 5.2, 5.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Colored iris
+      ctx.fillStyle = irisColor;
+      ctx.beginPath();
+      ctx.ellipse(ex + side * 0.4, headY + 3.4, 3.6, 4.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Pupil
+      ctx.fillStyle = '#141216';
+      ctx.beginPath();
+      ctx.ellipse(ex + side * 0.4, headY + 3.4, 2.0, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Double catchlights
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - 1.3, headY + 1.4, 1.5, 0, Math.PI * 2);
+      ctx.arc(ex + 1.5, headY + 5.2, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      // Upper eyeliner lash sweep
+      ctx.strokeStyle = '#171314';
+      ctx.lineWidth = isFemale ? 2.8 : 2.5;
+      ctx.beginPath();
+      ctx.arc(ex, headY + 3, 5.4, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+    };
+    drawAnimeEye(cx - 9, -1);
+    drawAnimeEye(cx + 9, 1);
+
+    // Eyebrows
+    ctx.strokeStyle = '#191412';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14.5, headY - 5);
+    ctx.lineTo(cx - 4.5, headY - 3.2);
+    ctx.moveTo(cx + 14.5, headY - 5);
+    ctx.lineTo(cx + 4.5, headY - 3.2);
+    ctx.stroke();
+
+    // Forehead Xianxia mark (眉心花钿 / 雷印)
+    if (style === 'ribbon') {
+      ctx.fillStyle = '#4ad6ff';
+      ctx.beginPath();
+      ctx.moveTo(cx, headY - 11);
+      ctx.lineTo(cx + 3, headY - 6.5);
+      ctx.lineTo(cx, headY - 2.5);
+      ctx.lineTo(cx - 3, headY - 6.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 'crown' || style === 'boss') {
+      ctx.fillStyle = '#ffd84d';
+      ctx.beginPath();
+      ctx.moveTo(cx, headY - 11);
+      ctx.lineTo(cx + 2.5, headY - 5);
+      ctx.lineTo(cx, headY - 2);
+      ctx.lineTo(cx - 2.5, headY - 5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Layered multi-strand anime hair bangs
+    ctx.fillStyle = style === 'wild' ? '#241317' : '#181c24';
+    ctx.strokeStyle = '#110f0f';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, headY - 4, 24.5, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.lineTo(cx + 22, headY + 4);
+    ctx.lineTo(cx + 16, headY - 6);
+    ctx.lineTo(cx + 11, headY - 1);
+    ctx.lineTo(cx + 5, headY - 10);
+    ctx.lineTo(cx, headY - 2);
+    ctx.lineTo(cx - 6, headY - 10);
+    ctx.lineTo(cx - 12, headY - 1);
+    ctx.lineTo(cx - 17, headY - 6);
+    ctx.lineTo(cx - 22, headY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Hair highlight shine arc
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, headY - 7, 17, Math.PI * 1.22, Math.PI * 1.48);
+    ctx.stroke();
+
+    // 7. Iconic Headgear per Archetype
+    if (style === 'hat') {
+      // Wide Woven Wulin Bamboo Sword Hat with Hanging Silk Ties (侠客斗笠!)
+      const hatGrad = ctx.createLinearGradient(cx, headY - 40, cx, headY - 8);
+      hatGrad.addColorStop(0, '#fff0be');
+      hatGrad.addColorStop(0.55, '#d6a64f');
+      hatGrad.addColorStop(1, '#8c5d1c');
+      ctx.fillStyle = hatGrad;
+      ctx.strokeStyle = '#24170c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx, headY - 40);
+      ctx.quadraticCurveTo(cx + 28, headY - 22, cx + 46, headY - 8);
+      ctx.quadraticCurveTo(cx, headY + 2, cx - 46, headY - 8);
+      ctx.quadraticCurveTo(cx - 28, headY - 22, cx, headY - 40);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Hat weave rim stripe
-      ctx.strokeStyle = '#6e4516';
-      ctx.lineWidth = 1.5;
+      // Woven hat stripes & crimson cord finial
+      ctx.strokeStyle = 'rgba(94, 58, 18, 0.45)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(cx - 21, headY - 9);
-      ctx.quadraticCurveTo(cx, headY - 4, cx + 21, headY - 9);
+      ctx.moveTo(cx - 32, headY - 14);
+      ctx.quadraticCurveTo(cx, headY - 6, cx + 32, headY - 14);
+      ctx.moveTo(cx - 19, headY - 24);
+      ctx.quadraticCurveTo(cx, headY - 18, cx + 19, headY - 24);
       ctx.stroke();
-    } else if (style === 'ribbon') {
-      // Twin cloud hair buns + jade hairpins (仙侠双髻发簪)
-      ctx.fillStyle = '#1b1f26';
+
+      ctx.fillStyle = primaryHex;
       ctx.beginPath();
-      ctx.arc(cx - 13, headY - 15, 7, 0, Math.PI * 2);
-      ctx.arc(cx + 13, headY - 15, 7, 0, Math.PI * 2);
+      ctx.arc(cx, headY - 40, 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = accentHex;
-      ctx.lineWidth = 2.6;
+    } else if (style === 'ribbon') {
+      // Graceful Twin Cloud Hair Buns + Jade Hairpins (仙姬双髻玉钗)
+      ctx.fillStyle = '#181c24';
+      ctx.strokeStyle = '#110f0f';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(cx - 22, headY - 15);
-      ctx.lineTo(cx + 22, headY - 15);
-      ctx.stroke();
-    } else if (style === 'crown' || style === 'boss') {
-      // High topknot + ornate Golden/Purple Crown (宗师玉冠 / 剑尊帝冠)
-      ctx.fillStyle = '#1b1f26';
-      ctx.beginPath();
-      ctx.arc(cx, headY - 19, 8, 0, Math.PI * 2);
+      ctx.arc(cx - 19, headY - 22, 9.5, 0, Math.PI * 2);
+      ctx.arc(cx + 19, headY - 22, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = style === 'boss' ? '#ffd84d' : accentHex;
-      ctx.strokeStyle = '#1b1612';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#8cf3ff';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(cx - 10, headY - 14);
-      ctx.lineTo(cx - 13, headY - 26);
-      ctx.lineTo(cx - 5, headY - 20);
-      ctx.lineTo(cx, headY - 30);
-      ctx.lineTo(cx + 5, headY - 20);
-      ctx.lineTo(cx + 13, headY - 26);
-      ctx.lineTo(cx + 10, headY - 14);
+      ctx.moveTo(cx - 33, headY - 22);
+      ctx.lineTo(cx + 33, headY - 22);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx - 33, headY - 22, 3.2, 0, Math.PI * 2);
+      ctx.arc(cx + 33, headY - 22, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 'crown' || style === 'boss') {
+      // High Hero Topknot + Ornate Thunder/Emperor Crown
+      ctx.fillStyle = '#181c24';
+      ctx.strokeStyle = '#110f0f';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 28, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isBoss ? '#ffd84d' : accentHex;
+      ctx.strokeStyle = '#191411';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, headY - 20);
+      ctx.lineTo(cx - 17, headY - 37);
+      ctx.lineTo(cx - 7, headY - 28);
+      ctx.lineTo(cx, headY - 42);
+      ctx.lineTo(cx + 7, headY - 28);
+      ctx.lineTo(cx + 17, headY - 37);
+      ctx.lineTo(cx + 13, headY - 20);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     } else {
-      // Wild fiery martial headband + spiky ponytail (狂侠抹额)
-      ctx.fillStyle = '#d93632';
-      ctx.strokeStyle = '#1b1612';
-      ctx.lineWidth = 1.8;
-      ctx.fillRect(cx - 16, headY - 12, 32, 5);
-      ctx.strokeRect(cx - 16, headY - 12, 32, 5);
+      // Wild Flowing Spiky Mane + Crimson Martial Headband (狂侠抹额)
+      ctx.fillStyle = '#d62e29';
+      ctx.strokeStyle = '#191411';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(cx - 23, headY - 18, 46, 7, 3);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#ffd859';
       ctx.beginPath();
-      ctx.arc(cx, headY - 9.5, 3, 0, Math.PI * 2);
+      ctx.arc(cx, headY - 14.5, 4.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
     ctx.restore();
   }
 
   private static bakeCultivators(scene: Phaser.Scene): void {
-    const heroStyles: Array<'hat' | 'ribbon' | 'crown' | 'wild'> = ['hat', 'ribbon', 'crown', 'wild'];
-    CHARACTERS.forEach((ch, idx) => {
-      this.createCanvas(scene, getCultivatorTextureKey(ch.id), 112, 118, (ctx, w, h) => {
-        this.drawCultivatorSprite(ctx, w, h, ch.primaryHex, ch.accentHex, ch.robeHex, heroStyles[idx] ?? 'hat');
+    CHARACTERS.forEach((ch) => {
+      const style = HERO_STYLE_BY_ID[ch.id] ?? 'hat';
+      this.createCanvas(scene, getCultivatorTextureKey(ch.id), 160, 180, (ctx, w, h) => {
+        this.drawCultivatorArt(ctx, w, h, ch.primaryHex, ch.accentHex, ch.robeHex, style, true);
       });
     });
 
@@ -1080,13 +1580,13 @@ export class TextureBakery {
       { id: 'ai_5', primary: '#e3bf59', accent: '#fff7db', robe: '#59461d', style: 'hat' },
     ];
     for (const theme of aiThemes) {
-      this.createCanvas(scene, getCultivatorTextureKey(theme.id), 112, 118, (ctx, w, h) => {
-        this.drawCultivatorSprite(ctx, w, h, theme.primary, theme.accent, theme.robe, theme.style);
+      this.createCanvas(scene, getCultivatorTextureKey(theme.id), 160, 180, (ctx, w, h) => {
+        this.drawCultivatorArt(ctx, w, h, theme.primary, theme.accent, theme.robe, theme.style, true);
       });
     }
 
-    this.createCanvas(scene, getCultivatorTextureKey('boss'), 128, 134, (ctx, w, h) => {
-      this.drawCultivatorSprite(ctx, w, h, '#e83b55', '#ffd84d', '#5c1021', 'boss');
+    this.createCanvas(scene, getCultivatorTextureKey('boss'), 180, 200, (ctx, w, h) => {
+      this.drawCultivatorArt(ctx, w, h, '#e83b55', '#ffd84d', '#5c1021', 'boss', true);
     });
   }
 
@@ -1318,6 +1818,67 @@ export class TextureBakery {
       ctx.fillStyle = '#fff0f6';
       ctx.beginPath();
       ctx.ellipse(7.5, 7.5, 2.5, 1.5, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Soft drifting cloud shadow for sunlit world depth
+    this.createCanvas(scene, 'vfx_cloud_shadow', 320, 180, (ctx, w, h) => {
+      const puffs = [
+        { x: w * 0.34, y: h * 0.54, rx: 92, ry: 54 },
+        { x: w * 0.54, y: h * 0.44, rx: 108, ry: 64 },
+        { x: w * 0.68, y: h * 0.56, rx: 80, ry: 48 },
+      ];
+      for (const p of puffs) {
+        const g = ctx.createRadialGradient(p.x, p.y, 12, p.x, p.y, p.rx);
+        g.addColorStop(0, 'rgba(10, 34, 24, 0.52)');
+        g.addColorStop(0.55, 'rgba(10, 34, 24, 0.24)');
+        g.addColorStop(1, 'rgba(10, 34, 24, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Golden Crown badge floating above the #1 bounty leader (天骄金冠)
+    this.createCanvas(scene, 'vfx_crown', 44, 34, (ctx, w, h) => {
+      const cx = w / 2;
+      const baseY = h - 6;
+
+      // Warm halo
+      const glow = ctx.createRadialGradient(cx, baseY - 10, 2, cx, baseY - 10, 20);
+      glow.addColorStop(0, 'rgba(255, 232, 120, 0.72)');
+      glow.addColorStop(1, 'rgba(255, 210, 70, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, baseY - 10, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crown body
+      const grad = ctx.createLinearGradient(cx, 6, cx, baseY);
+      grad.addColorStop(0, '#fff4ad');
+      grad.addColorStop(0.5, '#ffd44f');
+      grad.addColorStop(1, '#c97e12');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#4d2806';
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 14, baseY);
+      ctx.lineTo(cx - 16, baseY - 14);
+      ctx.lineTo(cx - 7, baseY - 8);
+      ctx.lineTo(cx, baseY - 21);
+      ctx.lineTo(cx + 7, baseY - 8);
+      ctx.lineTo(cx + 16, baseY - 14);
+      ctx.lineTo(cx + 14, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Ruby gem in center
+      ctx.fillStyle = '#e02840';
+      ctx.beginPath();
+      ctx.arc(cx, baseY - 6, 3.2, 0, Math.PI * 2);
       ctx.fill();
     });
   }

@@ -55,6 +55,22 @@ interface FloatingVfx {
   fade: boolean;
 }
 
+interface HealingSpring {
+  x: number;
+  y: number;
+  radius: number;
+  aura: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+}
+
+interface WindPad {
+  x: number;
+  y: number;
+  radius: number;
+  cooldown: number;
+  sprite: Phaser.GameObjects.Image;
+}
+
 export class BattleScene extends Phaser.Scene {
   private mode: GameModeId = 'survival';
   private mapRadius = 1850;
@@ -83,10 +99,22 @@ export class BattleScene extends Phaser.Scene {
   private lootGrid = new SpatialGrid<GroundSword>(180);
   private joystick: VirtualJoystick | null = null;
 
-  // World visuals
+  // World visuals & tactical map hotspots
+  private biomeFloor!: Phaser.GameObjects.Graphics;
   private arenaOverlay!: Phaser.GameObjects.Graphics;
   private centerBagua!: Phaser.GameObjects.Image;
+  private plazaLabel!: Phaser.GameObjects.Text;
+  private healingSprings: HealingSpring[] = [];
+  private windPads: WindPad[] = [];
+  private plazaActive = false;
+  private plazaTimer = 15;
+  private plazaSpawnTick = 0;
+  private hotspotAnimTime = 0;
   private edgeIndicators!: Phaser.GameObjects.Graphics;
+  private indicatorLabels: Array<{
+    mainText: Phaser.GameObjects.Text;
+    distText: Phaser.GameObjects.Text;
+  }> = [];
   private scenerySprites: Phaser.GameObjects.Image[] = [];
   private ambientPetals: Array<{
     sprite: Phaser.GameObjects.Image;
@@ -97,6 +125,14 @@ export class BattleScene extends Phaser.Scene {
     rotSpeed: number;
     sway: number;
   }> = [];
+  private cloudShadows: Array<{
+    sprite: Phaser.GameObjects.Image;
+    vx: number;
+    vy: number;
+  }> = [];
+  private hitstopTimer = 0;
+  private killStreak = 0;
+  private killStreakTimer = 0;
 
   // Live lobby showcase visuals
   private lobbyBody: Phaser.GameObjects.Image | null = null;
@@ -122,6 +158,7 @@ export class BattleScene extends Phaser.Scene {
   private activeEventBanner: { title: string; subtitle: string; color: string; ttl: number } | null = null;
   private unsubscribers: Array<() => void> = [];
   private totalInitialCount = 16;
+  private playerHeadingAngle = -Math.PI / 2;
 
   constructor() {
     super('BattleScene');
@@ -136,6 +173,10 @@ export class BattleScene extends Phaser.Scene {
       .setDepth(0)
       .setOrigin(0.5);
 
+    // Subtle 4-quadrant Wulin biome terrain washes & cardinal stone paths
+    this.biomeFloor = this.add.graphics().setDepth(0.5);
+    this.drawBiomeFloor();
+
     // Central carved stone Taiji martial arts plaza (青石演武台)
     this.add
       .image(0, 0, 'wulin_plaza')
@@ -149,11 +190,59 @@ export class BattleScene extends Phaser.Scene {
       .setAlpha(0.18)
       .setTint(0xfff2c2);
 
+    this.plazaLabel = this.add
+      .text(0, -258, '聚灵演武台', {
+        fontFamily: '"Songti SC", "PingFang SC", serif',
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#ffe88c',
+        stroke: '#10281c',
+        strokeThickness: 3.5,
+      })
+      .setOrigin(0.5)
+      .setDepth(20)
+      .setVisible(false);
+
     this.populateWulinScenery();
     this.initAmbientPetals();
+    this.initCloudShadows();
 
     this.arenaOverlay = this.add.graphics().setDepth(3);
     this.edgeIndicators = this.add.graphics().setScrollFactor(0).setDepth(180);
+
+    // Pre-allocate 8 crisp pooled labels for off-screen enemy & treasure radar badges
+    this.indicatorLabels = [];
+    for (let i = 0; i < 8; i++) {
+      const mainText = this.add
+        .text(0, 0, '', {
+          fontFamily: '"PingFang SC", "Hiragino Sans GB", sans-serif',
+          fontSize: '10px',
+          fontStyle: 'bold',
+          color: '#fffdf5',
+          stroke: '#0d261a',
+          strokeThickness: 2.5,
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(182)
+        .setVisible(false);
+
+      const distText = this.add
+        .text(0, 0, '', {
+          fontFamily: '"PingFang SC", sans-serif',
+          fontSize: '9px',
+          fontStyle: 'bold',
+          color: '#fff6d6',
+          stroke: '#0d261a',
+          strokeThickness: 2.5,
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(182)
+        .setVisible(false);
+
+      this.indicatorLabels.push({ mainText, distText });
+    }
 
     this.joystick = new VirtualJoystick(this);
 
@@ -210,13 +299,54 @@ export class BattleScene extends Phaser.Scene {
     }
     this.vfxList = [];
     this.edgeIndicators.clear();
+    for (const slot of this.indicatorLabels) {
+      slot.mainText.setVisible(false);
+      slot.distText.setVisible(false);
+    }
+  }
+
+  private drawBiomeFloor(): void {
+    const g = this.biomeFloor;
+    g.clear();
+    const r = 2150;
+
+    // 4 subtle translucent quadrant biome tints:
+    // NW: 桃花坞 (warm blossom spring), NE: 翠竹幽林 (lush emerald),
+    // SW: 苍石剑崖 (misty slate crag), SE: 赤枫演武坡 (golden-autumn maple)
+    const quadrants: Array<{ start: number; end: number; color: number; alpha: number }> = [
+      { start: Math.PI, end: Math.PI * 1.5, color: 0xf7b2c4, alpha: 0.14 },
+      { start: Math.PI * 1.5, end: Math.PI * 2, color: 0x3ec28a, alpha: 0.12 },
+      { start: Math.PI * 0.5, end: Math.PI, color: 0x7a969e, alpha: 0.16 },
+      { start: 0, end: Math.PI * 0.5, color: 0xe69a45, alpha: 0.15 },
+    ];
+    for (const q of quadrants) {
+      g.fillStyle(q.color, q.alpha);
+      g.slice(0, 0, r, q.start, q.end, false);
+      g.fillPath();
+    }
+
+    // Subtle 4 cardinal flagstone paths radiating outward from the central plaza
+    g.lineStyle(26, 0xe8dec2, 0.16);
+    g.lineBetween(-r * 0.88, 0, -250, 0);
+    g.lineBetween(250, 0, r * 0.88, 0);
+    g.lineBetween(0, -r * 0.88, 0, -250);
+    g.lineBetween(0, 250, 0, r * 0.88);
   }
 
   private populateWulinScenery(): void {
     for (const s of this.scenerySprites) s.destroy();
     this.scenerySprites = [];
+    for (const sp of this.healingSprings) {
+      sp.aura.destroy();
+      sp.label.destroy();
+    }
+    this.healingSprings = [];
+    for (const wp of this.windPads) {
+      wp.sprite.destroy();
+    }
+    this.windPads = [];
 
-    // 4 Wulin Martial Arts Crimson Banners framing the central stone arena entrances!
+    // 4 Wulin Martial Arts Crimson Banners framing the central stone arena entrances
     const bannerAngles = [-Math.PI * 0.75, -Math.PI * 0.25, Math.PI * 0.25, Math.PI * 0.75];
     for (const a of bannerAngles) {
       const b = this.add
@@ -226,7 +356,7 @@ export class BattleScene extends Phaser.Scene {
       this.scenerySprites.push(b);
     }
 
-    // 4 Serene Jade Lotus Ponds in the outer meadow quadrants
+    // 4 Interactive Jade Healing Springs (灵泉疗伤池) in the 4 quadrants
     const pondCoords = [
       { x: -720, y: -640 },
       { x: 760, y: -580 },
@@ -236,40 +366,83 @@ export class BattleScene extends Phaser.Scene {
     for (const p of pondCoords) {
       const pond = this.add.image(p.x, p.y, 'prop_pond').setDepth(1).setScale(1.12);
       this.scenerySprites.push(pond);
+      const aura = this.add.image(p.x, p.y, 'prop_spring_aura').setDepth(1.5).setScale(1.0).setAlpha(0.75);
+      const label = this.add
+        .text(p.x, p.y - 94, '灵泉', {
+          fontFamily: '"Songti SC", "PingFang SC", serif',
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#a8ffea',
+          stroke: '#0d2e24',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(19)
+        .setAlpha(0.88);
+      this.healingSprings.push({ x: p.x, y: p.y, radius: 112, aura, label });
     }
 
-    // Ring of upright 2.5D bamboo & peach blossom trees around the central plaza
+    // 6 Tactical Wind Boost Arrays (御风阵眼) in a mid-ring hexagon
+    const windRadius = 1040;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const wx = Math.cos(a) * windRadius;
+      const wy = Math.sin(a) * windRadius;
+      const sprite = this.add.image(wx, wy, 'prop_wind_array').setDepth(2).setScale(0.94).setAlpha(0.92);
+      this.windPads.push({ x: wx, y: wy, radius: 66, cooldown: 0, sprite });
+    }
+
+    // Ring of biome-matched trees framing the central plaza
     const innerRingCount = 8;
     for (let i = 0; i < innerRingCount; i++) {
-      const a = (i / innerRingCount) * Math.PI * 2 + 0.12;
-      const dist = 365 + (i % 2) * 40;
-      const key = i % 3 === 0 ? 'prop_peach' : 'prop_bamboo';
+      const a = (i / innerRingCount) * Math.PI * 2 + 0.2;
+      const dist = 375 + (i % 2) * 40;
+      const x = Math.cos(a) * dist;
+      const y = Math.sin(a) * dist;
+      const key =
+        x < 0 && y < 0
+          ? 'prop_peach'
+          : x >= 0 && y < 0
+            ? 'prop_bamboo'
+            : x < 0 && y >= 0
+              ? 'prop_rock'
+              : 'prop_maple';
       const img = this.add
-        .image(Math.cos(a) * dist, Math.sin(a) * dist, key)
+        .image(x, y, key)
         .setDepth(2)
         .setScale(0.84 + (i % 3) * 0.08)
         .setAlpha(0.95);
       this.scenerySprites.push(img);
     }
 
-    // Scenic upright bamboo groves, peach trees, banners & sword steles across the outer Wulin map
-    const outerCount = 52;
+    // Biome-distinctive props across the 4 quadrants:
+    // NW: 桃花坞, NE: 翠竹幽林, SW: 苍石剑崖, SE: 赤枫演武坡
+    const outerCount = 56;
     for (let i = 0; i < outerCount; i++) {
       const a = i * 2.39996;
-      const r = 490 + Math.sqrt((i + 1) / outerCount) * 1380;
+      const r = 490 + Math.sqrt((i + 1) / outerCount) * 1400;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      // Avoid placing trees directly on top of lotus ponds
-      if (pondCoords.some((p) => Math.hypot(x - p.x, y - p.y) < 170)) continue;
-      const kindRoll = i % 9;
-      const key =
-        kindRoll === 0 || kindRoll === 3
-          ? 'prop_peach'
-          : kindRoll === 5
-            ? 'prop_stele'
-            : kindRoll === 7
-              ? 'prop_banner'
-              : 'prop_bamboo';
+      // Keep clear of Healing Springs & Wind Pads
+      if (pondCoords.some((p) => Math.hypot(x - p.x, y - p.y) < 175)) continue;
+      if (this.windPads.some((wp) => Math.hypot(x - wp.x, y - wp.y) < 125)) continue;
+
+      let key: string;
+      const sub = i % 5;
+      if (x < 0 && y < 0) {
+        // NW: Peach Blossom Valley
+        key = sub === 4 ? 'prop_stele' : sub === 3 ? 'prop_bamboo' : 'prop_peach';
+      } else if (x >= 0 && y < 0) {
+        // NE: Emerald Bamboo Grove
+        key = sub === 4 ? 'prop_stele' : sub === 3 ? 'prop_peach' : 'prop_bamboo';
+      } else if (x < 0 && y >= 0) {
+        // SW: Ancient Sword Crag
+        key = sub === 0 || sub === 2 ? 'prop_rock' : sub === 4 ? 'prop_stele' : 'prop_bamboo';
+      } else {
+        // SE: Crimson Maple Slope
+        key = sub === 4 ? 'prop_banner' : sub === 3 ? 'prop_rock' : 'prop_maple';
+      }
+
       const img = this.add
         .image(x, y, key)
         .setDepth(2)
@@ -325,6 +498,36 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private initCloudShadows(): void {
+    for (const c of this.cloudShadows) c.sprite.destroy();
+    this.cloudShadows = [];
+    const presets = [
+      { x: -1100, y: -620, sx: 2.6, sy: 2.1, vx: 22, vy: 11 },
+      { x: 420, y: -980, sx: 3.1, sy: 2.4, vx: 18, vy: 9 },
+      { x: -340, y: 780, sx: 2.8, sy: 2.2, vx: 25, vy: 12 },
+      { x: 1180, y: 540, sx: 2.5, sy: 2.0, vx: 20, vy: 10 },
+    ];
+    for (const p of presets) {
+      const sprite = this.add
+        .image(p.x, p.y, 'vfx_cloud_shadow')
+        .setDepth(18)
+        .setScale(p.sx, p.sy)
+        .setAlpha(0.16);
+      this.cloudShadows.push({ sprite, vx: p.vx, vy: p.vy });
+    }
+  }
+
+  private stepCloudShadows(dt: number): void {
+    const bound = 2450;
+    for (let i = 0; i < this.cloudShadows.length; i++) {
+      const c = this.cloudShadows[i];
+      c.sprite.x += c.vx * dt;
+      c.sprite.y += c.vy * dt;
+      if (c.sprite.x > bound) c.sprite.x = -bound;
+      if (c.sprite.y > bound) c.sprite.y = -bound;
+    }
+  }
+
   private clearLobbyShowcase(): void {
     this.lobbyBody?.destroy();
     this.lobbyBody = null;
@@ -362,9 +565,9 @@ export class BattleScene extends Phaser.Scene {
       .setAlpha(0.5);
 
     this.lobbyBody = this.add
-      .image(0, -6, getCultivatorTextureKey(char.id))
+      .image(0, -10, getCultivatorTextureKey(char.id))
       .setDepth(14)
-      .setScale(0.76);
+      .setScale(0.6);
 
     const specialEl: SwordElement = char.elementBonus?.element ?? 'saber';
     // 3-ring blooming radial chrysanthemum showcasing BOTH Sabers (刀) & Swords (剑) across tiers!
@@ -441,6 +644,18 @@ export class BattleScene extends Phaser.Scene {
     this.endlessWaveTimer = 12;
     this.endlessBossTimer = 48;
     this.activeEventBanner = null;
+    this.plazaActive = false;
+    this.plazaTimer = 15;
+    this.plazaSpawnTick = 0;
+    this.hitstopTimer = 0;
+    this.killStreak = 0;
+    this.killStreakTimer = 0;
+    this.plazaLabel.setVisible(false);
+    this.centerBagua.setAlpha(0.18).setTint(0xfff2c2);
+    for (const wp of this.windPads) {
+      wp.cooldown = 0;
+      wp.sprite.setAlpha(0.94).setScale(0.94);
+    }
 
     const save = saveManager.get();
     this.perfMonitor.setMode(save.settings.graphics);
@@ -610,6 +825,8 @@ export class BattleScene extends Phaser.Scene {
     this.matchRunning = false;
     this.matchPaused = false;
     this.waitingForTalent = false;
+    this.plazaActive = false;
+    this.plazaLabel.setVisible(false);
     this.joystick?.setEnabled(false);
     this.clearWorld();
     soundEngine.setBgm('lobby');
@@ -624,7 +841,7 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.playSynthesis();
       this.spawnShockwave(this.player.x, this.player.y, 0xffd859, 1.9);
       gameBridge.emit('toast', {
-        text: `领悟神通 · ${talent.name}`,
+        text: `领悟 · ${talent.name}`,
         accent: '#ffd859',
       });
     }
@@ -679,8 +896,19 @@ export class BattleScene extends Phaser.Scene {
 
   public update(_time: number, deltaMs: number): void {
     const dt = Math.min(0.05, deltaMs / 1000);
-    this.centerBagua.rotation += dt * 0.05;
+    this.hotspotAnimTime += dt;
+    this.centerBagua.rotation += dt * (this.plazaActive ? 0.72 : 0.05);
+    for (let i = 0; i < this.healingSprings.length; i++) {
+      const sp = this.healingSprings[i];
+      sp.aura.rotation += dt * 0.14;
+      sp.aura.setScale(0.97 + Math.sin(this.hotspotAnimTime * 2.2 + i) * 0.04);
+    }
+    for (let i = 0; i < this.windPads.length; i++) {
+      const wp = this.windPads[i];
+      wp.sprite.rotation += dt * (wp.cooldown > 0 ? 0.25 : 1.15);
+    }
     this.stepAmbientPetals(dt);
+    this.stepCloudShadows(dt);
 
     if (!this.matchRunning) {
       this.stepLobbyShowcase(dt);
@@ -689,6 +917,18 @@ export class BattleScene extends Phaser.Scene {
 
     if (this.matchPaused) {
       return;
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      return;
+    }
+
+    if (this.killStreakTimer > 0) {
+      this.killStreakTimer -= dt;
+      if (this.killStreakTimer <= 0) {
+        this.killStreak = 0;
+      }
     }
 
     this.elapsedSec += dt;
@@ -723,12 +963,17 @@ export class BattleScene extends Phaser.Scene {
     if (this.player?.alive) {
       const vec = this.joystick?.getVector() ?? { x: 0, y: 0 };
       this.player.setMoveInput(vec.x, vec.y);
+      if (Math.hypot(vec.x, vec.y) > 0.1) {
+        this.playerHeadingAngle = Math.atan2(vec.y, vec.x);
+      }
     }
 
     const aiCtx = {
       cultivators: this.cultivators,
       lootGrid: this.lootGrid,
       landmarks: this.landmarks,
+      springs: this.healingSprings,
+      plazaActive: this.plazaActive,
       safeZoneX: this.safeZoneX,
       safeZoneY: this.safeZoneY,
       safeZoneRadius: this.safeZoneRadius,
@@ -780,8 +1025,9 @@ export class BattleScene extends Phaser.Scene {
     // 6. Update ground swords (homing devour arcs + magnet pickup)
     this.updateGroundSwords(dt);
 
-    // 7. Update landmarks (contesting chests & sword tombs)
+    // 7. Update landmarks (contesting chests & sword tombs) & persistent map hotspots
     this.updateLandmarks(dt);
+    this.updateMapHotspots(dt);
 
     // 8. Respawn ambient wild swords steadily
     this.spawnLootTimer += dt;
@@ -857,16 +1103,21 @@ export class BattleScene extends Phaser.Scene {
 
   private handleCultivatorDeath(victim: CultivatorEntity, killer: CultivatorEntity | null): void {
     // Dramatic burst of victim's swords outward, magnetically curving into the killer!
+    const wasLeader = victim.isLeader && !victim.isPlayer;
     const dropBonusRate = killer ? killer.devourBonusRate : 1;
     const swords = victim.formation.swords;
-    const dropCount = Math.min(48, Math.max(4, Math.round((swords.length + (victim.isBoss ? 14 : 3)) * dropBonusRate)));
+    const baseDrops = swords.length + (victim.isBoss ? 14 : 3) + (wasLeader ? 5 : 0);
+    const dropCount = Math.min(52, Math.max(4, Math.round(baseDrops * dropBonusRate)));
 
     for (let i = 0; i < dropCount; i++) {
+      const isBountyBonus = wasLeader && i < 5;
       const src = swords[i % Math.max(1, swords.length)];
-      const q: QualityTier = src
-        ? src.quality
-        : rollQualityTier(victim.isBoss ? 1.8 : 0.4, victim.isBoss ? 3 : 0, victim.isBoss ? 6 : 4);
-      const el: SwordElement = src ? src.element : rollSwordElement(0.2);
+      const q: QualityTier = isBountyBonus
+        ? rollQualityTier(1.7, 3, 5)
+        : src
+          ? src.quality
+          : rollQualityTier(victim.isBoss ? 1.8 : 0.4, victim.isBoss ? 3 : 0, victim.isBoss ? 6 : 4);
+      const el: SwordElement = isBountyBonus ? rollSwordElement(0.7) : src ? src.element : rollSwordElement(0.2);
 
       const angle = (i / dropCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
       const speed = 150 + Math.random() * 210;
@@ -888,24 +1139,48 @@ export class BattleScene extends Phaser.Scene {
     if (killer && killer.alive) {
       killer.onKillEnemy();
       if (killer.isPlayer) {
+        this.hitstopTimer = 0.045;
+        this.killStreak += 1;
+        this.killStreakTimer = 12;
+
         soundEngine.playKillDevour();
         if (victim.isBoss) {
           soundEngine.playVoice('kill_boss', 5, 0);
-        } else if (killer.kills >= 5) {
+        } else if (this.killStreak >= 5 || killer.kills >= 5) {
           soundEngine.playVoice('kill_5', 4, 1400);
-        } else if (killer.kills >= 3) {
+        } else if (this.killStreak >= 3 || killer.kills >= 3) {
           soundEngine.playVoice('kill_3', 4, 1400);
-        } else if (killer.kills === 2) {
+        } else if (this.killStreak === 2 || killer.kills === 2) {
           soundEngine.playVoice('kill_2', 3, 1400);
         } else {
           soundEngine.playVoice('kill_1', 3, 1400);
         }
         soundEngine.vibrate([25, 25, 45]);
-        this.cameras.main.shake(220, 0.008);
+        this.cameras.main.shake(220, 0.0085);
+
+        if (this.killStreak >= 2) {
+          const streakMeta =
+            this.killStreak >= 5
+              ? { title: '无双绝世', accent: '#ff5268' }
+              : this.killStreak === 4
+                ? { title: '四海震服', accent: '#ff8a3d' }
+                : this.killStreak === 3
+                  ? { title: '三连斩', accent: '#ffd44f' }
+                  : { title: '双斩', accent: '#ffe484' };
+          gameBridge.emit('killstreak', {
+            count: this.killStreak,
+            title: streakMeta.title,
+            accent: streakMeta.accent,
+          });
+        }
+
         gameBridge.emit('toast', {
-          text: victim.isBoss ? `斩杀剑尊 · ${victim.name}！` : `斩杀 ${victim.name}`,
-          subtext: `万剑归宗 · 吞噬 ${dropCount} 剑`,
-          accent: victim.isBoss ? '#ff4d6d' : '#ffd859',
+          text: victim.isBoss
+            ? `斩杀剑尊 · +${dropCount}兵`
+            : wasLeader
+              ? `斩落天骄 · 悬赏 +${dropCount}兵`
+              : `斩杀 ${victim.name} · +${dropCount}兵`,
+          accent: victim.isBoss ? '#ff4d6d' : wasLeader ? '#ffe066' : '#ffd859',
         });
       }
     }
@@ -987,10 +1262,12 @@ export class BattleScene extends Phaser.Scene {
               soundEngine.playSynthesis();
               if (highest.toTier >= 3) {
                 soundEngine.playVoice('synth_high', 3, 3200);
+                this.spawnShockwave(collector.x, collector.y, 0xfff4c2, 2.3);
+                this.spawnDamageText(collector.x, collector.y - 36, `凝练 · ${qCfg.name}!`, qCfg.colorHex);
               }
               this.spawnShockwave(collector.x, collector.y, qCfg.colorInt, 1.6);
               gameBridge.emit('toast', {
-                text: `剑意凝练 · 晋升${qCfg.name}飞剑！`,
+                text: `凝练 · ${qCfg.name}神兵`,
                 accent: qCfg.colorHex,
               });
             }
@@ -1070,12 +1347,7 @@ export class BattleScene extends Phaser.Scene {
         this.targetZoneRadius = this.mapRadius * (ratios[this.zonePhase - 1] ?? 0.08);
         soundEngine.playEventHorn();
         soundEngine.playVoice('zone_shrink', 4, 2000);
-        this.setEventBanner(
-          `第 ${this.zonePhase} 重天劫缩圈`,
-          '安全剑域正在收缩，请速向中心靠拢！',
-          '#ff5e78',
-          6
-        );
+        this.setEventBanner(`第 ${this.zonePhase} 重缩圈`, '', '#ff5e78', 5);
       }
     }
   }
@@ -1103,7 +1375,7 @@ export class BattleScene extends Phaser.Scene {
       this.spawnAICultivator(name, scaleLv, true);
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_boss', 4, 1500);
-      this.setEventBanner(`强敌降临 · ${name}`, '击败剑尊可吞噬海量高阶仙剑！', '#ff4d6d', 7);
+      this.setEventBanner(`剑尊降临 · ${name}`, '', '#ff4d6d', 6);
     }
   }
 
@@ -1154,7 +1426,7 @@ export class BattleScene extends Phaser.Scene {
       });
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_chest', 3, 2500);
-      this.setEventBanner('秘境神匣降临', '触碰开启即可爆出大量高阶飞剑！', '#ffd859', 6);
+      this.setEventBanner('秘境神匣降临', '', '#ffd859', 5);
     } else if (roll < 0.8) {
       // Spawn Ancient Sword Tomb
       const sprite = this.add.image(ex, ey, 'landmark_tomb').setDepth(5).setScale(1.0);
@@ -1182,7 +1454,7 @@ export class BattleScene extends Phaser.Scene {
       });
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_tomb', 3, 2500);
-      this.setEventBanner('上古剑冢现世', '靠近剑冢将持续喷涌灵剑与属性神剑！', '#5ee8dc', 6);
+      this.setEventBanner('上古剑冢现世', '', '#5ee8dc', 5);
     } else {
       // Rare Immortal/Divine sword drop
       const tier: QualityTier = this.elapsedSec > 95 && Math.random() < 0.35 ? 6 : 5;
@@ -1191,12 +1463,7 @@ export class BattleScene extends Phaser.Scene {
       this.spawnShockwave(ex, ey, getQuality(tier).colorInt, 2.5);
       soundEngine.playEventHorn();
       soundEngine.playVoice('event_divine', 4, 2000);
-      this.setEventBanner(
-        `${getQuality(tier).name}飞剑现世！`,
-        '稀有神兵已降落八荒，速去争夺！',
-        getQuality(tier).colorHex,
-        6
-      );
+      this.setEventBanner(`${getQuality(tier).name}神兵现世`, '', getQuality(tier).colorHex, 5);
     }
   }
 
@@ -1226,7 +1493,7 @@ export class BattleScene extends Phaser.Scene {
           this.spawnShockwave(lm.x, lm.y, 0xffd859, 2.3);
           if (c.isPlayer) {
             soundEngine.playChestOpen();
-            gameBridge.emit('toast', { text: '开启秘境神匣 · 获得高阶神兵！', accent: '#ffd859' });
+            gameBridge.emit('toast', { text: '开启秘宝 · +9神兵', accent: '#ffd859' });
           }
           expired = true;
           break;
@@ -1251,6 +1518,93 @@ export class BattleScene extends Phaser.Scene {
         lm.sprite.destroy();
         lm.label.destroy();
         this.landmarks.splice(i, 1);
+      }
+    }
+  }
+
+  private updateMapHotspots(dt: number): void {
+    // 1. Central Spirit-Gathering Plaza cycle (every 26s, lasts 12s)
+    this.plazaTimer -= dt;
+    if (!this.plazaActive && this.plazaTimer <= 0) {
+      this.plazaActive = true;
+      this.plazaTimer = 12;
+      this.plazaSpawnTick = 0.2;
+      this.centerBagua.setAlpha(0.58).setTint(0xffdf6b);
+      this.plazaLabel.setVisible(true);
+      this.spawnShockwave(0, 0, 0xffdf6b, 3.6);
+      soundEngine.playEventHorn();
+      this.setEventBanner('演武台聚灵', '中台涌现高阶神兵', '#ffe066', 4.2);
+    } else if (this.plazaActive) {
+      this.plazaSpawnTick -= dt;
+      if (this.plazaSpawnTick <= 0) {
+        this.plazaSpawnTick = 2.1;
+        const a = Math.random() * Math.PI * 2;
+        const r = 45 + Math.random() * 175;
+        const q = rollQualityTier(1.4 + Math.min(0.8, this.elapsedSec / 120), 2, this.elapsedSec > 80 ? 5 : 4);
+        const el = rollSwordElement(0.55);
+        this.spawnRandomGroundSword(Math.cos(a) * r, Math.sin(a) * r, q, el, true, null, {
+          vx: Math.cos(a) * 55,
+          vy: Math.sin(a) * 55,
+        });
+        this.spawnShockwave(Math.cos(a) * r, Math.sin(a) * r, getQuality(q).colorInt, 1.15);
+      }
+      if (this.plazaTimer <= 0) {
+        this.plazaActive = false;
+        this.plazaTimer = 26;
+        this.centerBagua.setAlpha(0.18).setTint(0xfff2c2);
+        this.plazaLabel.setVisible(false);
+      }
+    }
+
+    // 2. Wind Boost Arrays cooldown tick
+    for (let i = 0; i < this.windPads.length; i++) {
+      const wp = this.windPads[i];
+      if (wp.cooldown > 0) {
+        wp.cooldown = Math.max(0, wp.cooldown - dt);
+        if (wp.cooldown <= 0) {
+          wp.sprite.setAlpha(0.94).setScale(0.94);
+        }
+      }
+    }
+
+    // 3. Apply Healing Springs, Wind Boost Arrays & Plaza Spirit Buff to all alive cultivators
+    for (let i = 0; i < this.cultivators.length; i++) {
+      const c = this.cultivators[i];
+      if (!c.alive) continue;
+
+      // Plaza orbit boost while active
+      c.plazaBuffActive = this.plazaActive && Math.hypot(c.x, c.y) < 250;
+
+      // Healing Springs (HP regen + sword durability repair)
+      for (let s = 0; s < this.healingSprings.length; s++) {
+        const sp = this.healingSprings[s];
+        if (Math.hypot(c.x - sp.x, c.y - sp.y) < sp.radius) {
+          const healed = c.healInSpring(dt);
+          if (c.isPlayer && c.springHealVfxCd <= 0 && (healed > 0.01 || c.hp < c.maxHp)) {
+            c.springHealVfxCd = 0.68;
+            const showAmt = Math.max(1, Math.round(c.maxHp * 0.14 * 0.68));
+            this.spawnDamageText(c.x + (Math.random() - 0.5) * 20, c.y - 26, `+${showAmt}`, '#62f5c0');
+          }
+          break;
+        }
+      }
+
+      // Wind Boost Arrays (2.8s speed & orbit surge)
+      for (let w = 0; w < this.windPads.length; w++) {
+        const wp = this.windPads[w];
+        if (wp.cooldown > 0) continue;
+        if (Math.hypot(c.x - wp.x, c.y - wp.y) < wp.radius) {
+          c.windBoostTimer = 2.8;
+          wp.cooldown = 8.0;
+          wp.sprite.setAlpha(0.3).setScale(0.84);
+          this.spawnShockwave(wp.x, wp.y, 0x7ef7e0, 1.75);
+          if (c.isPlayer) {
+            soundEngine.playDash();
+            soundEngine.vibrate(14);
+            gameBridge.emit('toast', { text: '御风加速 · 移速剑速↑', accent: '#7ef7e0' });
+          }
+          break;
+        }
       }
     }
   }
@@ -1289,62 +1643,250 @@ export class BattleScene extends Phaser.Scene {
     g.strokeCircle(0, 0, this.mapRadius * 0.65);
     g.strokeCircle(0, 0, this.mapRadius * 0.34);
 
-    // Safe zone boundary (Battle Royale mode) — super vivid crimson on green grass
+    // Radiant golden aura around the central plaza when Spirit-Gathering is live
+    if (this.plazaActive) {
+      const pulse = 0.55 + Math.sin(this.elapsedSec * 5.2) * 0.35;
+      g.lineStyle(5, 0xffe066, pulse);
+      g.strokeCircle(0, 0, 248);
+      g.lineStyle(16, 0xffe066, pulse * 0.18);
+      g.strokeCircle(0, 0, 256);
+    }
+
+    // Safe zone boundary (Battle Royale mode) — vivid crimson ring + outer crimson miasma veil
     if (this.mode === 'survival') {
       const pulse = 0.75 + Math.sin(this.elapsedSec * 4) * 0.22;
+      const outerSpan = Math.max(0, this.mapRadius - this.safeZoneRadius + 240);
+      if (outerSpan > 20) {
+        g.lineStyle(outerSpan, 0x8f0f2a, 0.22);
+        g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius + outerSpan * 0.5);
+      }
+      g.lineStyle(24, 0xb8183b, 0.24);
+      g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius + 12);
       g.lineStyle(7, 0xff2e55, pulse);
       g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius);
-      g.lineStyle(22, 0xb8183b, 0.18);
-      g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius + 12);
     }
   }
 
   private drawOffscreenIndicators(): void {
     const g = this.edgeIndicators;
     g.clear();
+    for (let i = 0; i < this.indicatorLabels.length; i++) {
+      this.indicatorLabels[i].mainText.setVisible(false);
+      this.indicatorLabels[i].distText.setVisible(false);
+    }
     if (!this.player?.alive) return;
 
     const cam = this.cameras.main;
-    const hw = cam.width / 2;
-    const hh = cam.height / 2;
-    const padX = hw - 28;
-    const padY = hh - 92;
+    const w = cam.width;
+    const h = cam.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const worldHalfW = (w / cam.zoom) * 0.48;
+    const worldHalfH = (h / cam.zoom) * 0.46;
 
-    const drawArrow = (wx: number, wy: number, color: number, size: number) => {
-      const dx = wx - this.player!.x;
-      const dy = wy - this.player!.y;
-      const worldHalfW = (cam.width / cam.zoom) * 0.46;
-      const worldHalfH = (cam.height / cam.zoom) * 0.44;
-      if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) return;
+    // Safe rectangular screen border margins avoiding top HUD & bottom touch zone
+    const left = 26;
+    const right = w - 26;
+    const top = 104;
+    const bottom = h - 78;
 
-      const angle = Math.atan2(dy, dx);
-      const sx = hw + Math.cos(angle) * Math.min(padX, Math.abs(padX));
-      const sy = hh + Math.sin(angle) * Math.min(padY, Math.abs(padY));
+    interface IndicatorTarget {
+      wx: number;
+      wy: number;
+      dist: number;
+      ringColor: number;
+      fillColor: number;
+      label: string;
+      textColor: string;
+      priority: number;
+      pulse: boolean;
+    }
 
-      g.fillStyle(color, 0.9);
-      g.fillTriangle(
-        sx + Math.cos(angle) * size,
-        sy + Math.sin(angle) * size,
-        sx + Math.cos(angle + 2.4) * size * 0.72,
-        sy + Math.sin(angle + 2.4) * size * 0.72,
-        sx + Math.cos(angle - 2.4) * size * 0.72,
-        sy + Math.sin(angle - 2.4) * size * 0.72
-      );
-    };
+    const candidates: IndicatorTarget[] = [];
 
-    // Point toward landmarks
-    for (const lm of this.landmarks) {
-      if (lm.active) {
-        drawArrow(lm.x, lm.y, lm.kind === 'chest' ? 0xffd859 : 0x5ee8dc, 10);
+    // 1. Active landmarks (Spirit Chest, Ancient Sword Tomb & energized Central Plaza)
+    if (this.plazaActive) {
+      const dx = -this.player.x;
+      const dy = -this.player.y;
+      if (Math.abs(dx) >= worldHalfW || Math.abs(dy) >= worldHalfH) {
+        candidates.push({
+          wx: 0,
+          wy: 0,
+          dist: Math.hypot(dx, dy),
+          ringColor: 0xffe066,
+          fillColor: 0x4f3a08,
+          label: '台',
+          textColor: '#fff0a6',
+          priority: 86,
+          pulse: true,
+        });
       }
     }
 
-    // Point toward Bosses or last remaining rivals in survival
-    const aliveEnemies = this.cultivators.filter((c) => c.alive && !c.isPlayer);
-    for (const enemy of aliveEnemies) {
-      if (enemy.isBoss || (this.mode === 'survival' && aliveEnemies.length <= 4)) {
-        drawArrow(enemy.x, enemy.y, enemy.isBoss ? 0xff4d6d : 0xff9e3d, enemy.isBoss ? 12 : 9);
+    for (const lm of this.landmarks) {
+      if (!lm.active) continue;
+      const dx = lm.x - this.player.x;
+      const dy = lm.y - this.player.y;
+      if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) continue;
+      candidates.push({
+        wx: lm.x,
+        wy: lm.y,
+        dist: Math.hypot(dx, dy),
+        ringColor: lm.kind === 'chest' ? 0xffd84d : 0x5ee8dc,
+        fillColor: lm.kind === 'chest' ? 0x5c3608 : 0x10403b,
+        label: lm.kind === 'chest' ? '匣' : '冢',
+        textColor: lm.kind === 'chest' ? '#ffe88a' : '#8ef7ee',
+        priority: 90,
+        pulse: true,
+      });
+    }
+
+    // 2. Off-screen enemy cultivators (smartly prioritize Boss, nearby threats & closest prey!)
+    const playerPower = Math.max(20, this.player.formation.totalPower);
+    const offscreenEnemies: IndicatorTarget[] = [];
+    for (let i = 0; i < this.cultivators.length; i++) {
+      const enemy = this.cultivators[i];
+      if (!enemy.alive || enemy.isPlayer) continue;
+      const dx = enemy.x - this.player.x;
+      const dy = enemy.y - this.player.y;
+      if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) continue;
+
+      const dist = Math.hypot(dx, dy);
+      const ratio = enemy.formation.totalPower / playerPower;
+      const powerText =
+        enemy.formation.totalPower >= 1000
+          ? `${(enemy.formation.totalPower / 1000).toFixed(1)}k`
+          : `${enemy.formation.totalPower}`;
+
+      if (enemy.isBoss) {
+        offscreenEnemies.push({
+          wx: enemy.x,
+          wy: enemy.y,
+          dist,
+          ringColor: 0xffd84d,
+          fillColor: 0x8f122b,
+          label: '尊',
+          textColor: '#ffe484',
+          priority: 100,
+          pulse: true,
+        });
+      } else if (ratio >= 1.25) {
+        // Strong threat — crimson pulse warning!
+        offscreenEnemies.push({
+          wx: enemy.x,
+          wy: enemy.y,
+          dist,
+          ringColor: 0xff3b5c,
+          fillColor: 0x5e1222,
+          label: dist < 680 ? '危' : powerText,
+          textColor: '#ffccd5',
+          priority: dist < 800 ? 85 : 50,
+          pulse: dist < 760,
+        });
+      } else if (ratio <= 0.85) {
+        // Huntable weaker prey — inviting emerald-gold badge!
+        offscreenEnemies.push({
+          wx: enemy.x,
+          wy: enemy.y,
+          dist,
+          ringColor: 0x52e89c,
+          fillColor: 0x133d2c,
+          label: powerText,
+          textColor: '#d7ffea',
+          priority: 65,
+          pulse: false,
+        });
+      } else {
+        // Even rival — warm amber badge
+        offscreenEnemies.push({
+          wx: enemy.x,
+          wy: enemy.y,
+          dist,
+          ringColor: 0xff9d3b,
+          fillColor: 0x4d2a0d,
+          label: powerText,
+          textColor: '#ffebd1',
+          priority: 55,
+          pulse: false,
+        });
       }
+    }
+
+    // Sort enemies by distance (always keeping Boss & close urgent danger on top), cap to 4 enemies
+    offscreenEnemies.sort((a, b) => {
+      if (a.priority >= 85 && b.priority < 85) return -1;
+      if (b.priority >= 85 && a.priority < 85) return 1;
+      return a.dist - b.dist;
+    });
+
+    const selected = [...candidates.slice(0, 2), ...offscreenEnemies.slice(0, 4)];
+    const pulseWave = 0.5 + 0.5 * Math.sin(this.elapsedSec * 7.5);
+
+    for (let idx = 0; idx < selected.length && idx < this.indicatorLabels.length; idx++) {
+      const target = selected[idx];
+      const dx = target.wx - this.player.x;
+      const dy = target.wy - this.player.y;
+      const angle = Math.atan2(dy, dx);
+
+      // Exact ray intersection with viewport safe rectangle
+      const tx = dx !== 0 ? ((dx > 0 ? right : left) - cx) / dx : Infinity;
+      const ty = dy !== 0 ? ((dy > 0 ? bottom : top) - cy) / dy : Infinity;
+      const t = Math.min(Math.abs(tx), Math.abs(ty));
+      let sx = cx + dx * t;
+      let sy = cy + dy * t;
+
+      // Avoid bottom-right skill arc & top-left minimap cleanly
+      if (sx > w - 160 && sy > h - 165) {
+        if (sx > w - 50) sy = h - 170;
+        else sx = w - 165;
+      }
+      if (sx < 114 && sy < 194) {
+        if (sx < 45) sy = 198;
+        else sx = 118;
+      }
+
+      // Scale badge slightly larger as target gets closer
+      const proximity = Math.max(0, Math.min(1, 1 - (target.dist - 240) / 1400));
+      const badgeR = 13.5 + proximity * 3.5;
+
+      // Optional danger/boss pulsing outer glow ring
+      if (target.pulse) {
+        g.lineStyle(2.5, target.ringColor, 0.25 + pulseWave * 0.45);
+        g.strokeCircle(sx, sy, badgeR + 3 + pulseWave * 3);
+      }
+
+      // Outer directional chevron pointing strictly toward the target
+      const tipDist = badgeR + 9;
+      const baseDist = badgeR - 1;
+      const tipX = sx + Math.cos(angle) * tipDist;
+      const tipY = sy + Math.sin(angle) * tipDist;
+      const side1X = sx + Math.cos(angle + 0.52) * baseDist;
+      const side1Y = sy + Math.sin(angle + 0.52) * baseDist;
+      const side2X = sx + Math.cos(angle - 0.52) * baseDist;
+      const side2Y = sy + Math.sin(angle - 0.52) * baseDist;
+
+      g.fillStyle(target.ringColor, 0.96);
+      g.fillTriangle(tipX, tipY, side1X, side1Y, side2X, side2Y);
+
+      // Circular Wulin medallion body
+      g.fillStyle(target.fillColor, 0.92);
+      g.fillCircle(sx, sy, badgeR);
+      g.lineStyle(2.2, target.ringColor, 0.98);
+      g.strokeCircle(sx, sy, badgeR);
+
+      // Center label (Power / 危 / 尊 / 匣 / 冢) + distance in meters below
+      const slot = this.indicatorLabels[idx];
+      slot.mainText
+        .setText(target.label)
+        .setColor(target.textColor)
+        .setPosition(sx, sy)
+        .setVisible(true);
+
+      const meters = Math.max(1, Math.round(target.dist / 36));
+      slot.distText
+        .setText(`${meters}m`)
+        .setPosition(sx, sy + badgeR + 8)
+        .setVisible(true);
     }
   }
 
@@ -1496,6 +2038,10 @@ export class BattleScene extends Phaser.Scene {
 
     const alive = this.cultivators.filter((c) => c.alive);
     const ranked = [...alive].sort((a, b) => b.formation.totalPower - a.formation.totalPower);
+    const leaderId = ranked.length > 0 && ranked[0].formation.totalPower >= 80 ? ranked[0].id : null;
+    for (let i = 0; i < alive.length; i++) {
+      alive[i].isLeader = alive[i].id === leaderId;
+    }
     const rank = Math.max(1, ranked.findIndex((c) => c.id === this.player!.id) + 1);
     const realm = REALMS[this.player.realmIndex] ?? REALMS[0];
 
@@ -1532,13 +2078,20 @@ export class BattleScene extends Phaser.Scene {
       shieldCdRatio: this.player.shieldCd / shieldTotal,
       fps: this.perfMonitor.getAverageFps(),
       qualityLevel: this.perfMonitor.getQuality(),
-      leaderboard: ranked.slice(0, 4).map((c) => ({
-        id: c.id,
-        name: c.name,
-        power: c.formation.totalPower,
-        isPlayer: c.isPlayer,
-        realmShort: (REALMS[c.realmIndex] ?? REALMS[0]).name.slice(0, 2),
-      })),
+      leaderboard: ranked.map((c) => {
+        const cr = REALMS[c.realmIndex] ?? REALMS[0];
+        return {
+          id: c.id,
+          name: c.name,
+          power: c.formation.totalPower,
+          swords: c.formation.totalLogicalSwords,
+          kills: c.kills,
+          isPlayer: c.isPlayer,
+          isBoss: c.isBoss,
+          realmShort: cr.name.slice(0, 2),
+          realmColor: cr.colorHex,
+        };
+      }),
       activeEventBanner: this.activeEventBanner
         ? {
             title: this.activeEventBanner.title,
@@ -1548,6 +2101,41 @@ export class BattleScene extends Phaser.Scene {
         : null,
       topQualityTier: this.player.formation.highestTier,
       talentsCount: Object.values(this.player.talentStacks).reduce((a, b) => a + b, 0),
+      minimap: {
+        mapRadius: this.mapRadius,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        playerAngle: this.playerHeadingAngle,
+        safeZoneX: this.safeZoneX,
+        safeZoneY: this.safeZoneY,
+        safeZoneRadius: this.safeZoneRadius,
+        targetZoneRadius: this.targetZoneRadius,
+        hasShrinkZone: GAME_MODES[this.mode].hasShrinkZone,
+        enemies: alive
+          .filter((c) => !c.isPlayer)
+          .map((c) => {
+            const pPower = Math.max(20, this.player!.formation.totalPower);
+            const ratio = c.formation.totalPower / pPower;
+            const threat: 'weak' | 'even' | 'strong' | 'boss' = c.isBoss
+              ? 'boss'
+              : ratio >= 1.25
+                ? 'strong'
+                : ratio <= 0.85
+                  ? 'weak'
+                  : 'even';
+            return { x: c.x, y: c.y, threat };
+          }),
+        landmarks: this.landmarks
+          .filter((lm) => lm.active)
+          .map((lm) => ({ x: lm.x, y: lm.y, kind: lm.kind })),
+        rareSwords: this.groundSwords
+          .filter((g) => g.active && g.quality >= 4)
+          .slice(0, 14)
+          .map((g) => ({ x: g.x, y: g.y, color: getQuality(g.quality).colorHex })),
+        springs: this.healingSprings.map((sp) => ({ x: sp.x, y: sp.y })),
+        windPads: this.windPads.map((wp) => ({ x: wp.x, y: wp.y, ready: wp.cooldown <= 0 })),
+        plazaActive: this.plazaActive,
+      },
     };
 
     gameBridge.emit('hud', snapshot);
@@ -1564,7 +2152,7 @@ export class BattleScene extends Phaser.Scene {
     const finalRank = victory ? 1 : Math.max(2, alive.length + 1);
     const realm = REALMS[this.player.realmIndex] ?? REALMS[0];
 
-    const { earnedStones, newAchievements } = saveManager.recordMatchResult({
+    const { earnedStones, newAchievements, isNewRecord } = saveManager.recordMatchResult({
       mode: this.mode,
       victory,
       rank: finalRank,
@@ -1601,6 +2189,7 @@ export class BattleScene extends Phaser.Scene {
       newAchievements,
       characterName: this.player.name,
       killerName,
+      isNewRecord,
     };
 
     gameBridge.emit('matchEnd', summary);

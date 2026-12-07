@@ -12,7 +12,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.0,
     dropWeight: 38,
     traitTitle: '灵动均衡',
-    traitDesc: '正统武林双刃长剑，攻守兼备，最易大批量凝练升阶。',
+    traitDesc: '攻守均衡，易凝练升阶',
     lore: '江湖名门流传最广的制式长剑，剑身修长挺拔，出鞘如青虹贯日。',
   },
   saber: {
@@ -26,7 +26,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.06,
     dropWeight: 20,
     traitTitle: '凌厉劈斩',
-    traitDesc: '弧刃单锋武林快刀，旋转切割伤害更高、破阵极快。',
+    traitDesc: '高攻快刀，破阵迅猛',
     lore: '刀身微弧如雁翎展翼，刀首配红绸金环，专擅疾风骤雨般的连环劈砍。',
   },
   heavy: {
@@ -40,7 +40,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 0.94,
     dropWeight: 9,
     traitTitle: '力劈华山',
-    traitDesc: '刀背穿金环的厚重鬼头大刀，超高耐久并强势击退敌阵。',
+    traitDesc: '超高耐久，碰撞击退',
     lore: '霸道刚猛的武林重刀，刀背金环铿锵作响，一刀可震碎群剑合围。',
   },
   thunder: {
@@ -54,7 +54,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.08,
     dropWeight: 9,
     traitTitle: '紫电连锁',
-    traitDesc: '交锋瞬间释放雷弧，连锁劈伤敌方相邻 2 把兵器。',
+    traitDesc: '电弧连锁溅射 2 兵',
     lore: '剑脊铭刻九霄引雷古纹，斩落之际电蛇游走、雷鸣震耳。',
   },
   ice: {
@@ -68,7 +68,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.02,
     dropWeight: 9,
     traitTitle: '寒霜凝滞',
-    traitDesc: '弯月玄冰寒刀，命中冻结敌方身法与兵阵转速，拉扯反杀利器。',
+    traitDesc: '命中减速，风筝反杀',
     lore: '北冥寒潭玄冰雕琢而成的月牙弯刀，刀锋掠过霜雪纷飞。',
   },
   fire: {
@@ -82,7 +82,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.03,
     dropWeight: 8,
     traitTitle: '赤炎焚刃',
-    traitDesc: '锯齿烈焰大刀，引燃敌方兵刃造成持续耐久灼烧。',
+    traitDesc: '引燃敌兵，持续灼烧耐久',
     lore: '淬以地脉赤火的烈焰弯刀，挥舞间火浪翻涌，专克厚重刀剑阵。',
   },
   vampire: {
@@ -96,7 +96,7 @@ export const SWORD_TYPES: Record<SwordElement, SwordTypeConfig> = {
     speedFactor: 1.02,
     dropWeight: 7,
     traitTitle: '饮血养阵',
-    traitDesc: '倒钩魔道血弯刃，交锋吸血回复侠客气血并修复自身兵阵。',
+    traitDesc: '交锋吸血，自动修阵',
     lore: '江湖秘传的赤煞弯刃，饮血愈锋，混战缠斗极难落败。',
   },
 };

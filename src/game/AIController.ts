@@ -19,6 +19,8 @@ export interface AIWorldContext {
   cultivators: CultivatorEntity[];
   lootGrid: SpatialGrid<GroundLootView>;
   landmarks: WorldLandmarkView[];
+  springs: Array<{ x: number; y: number }>;
+  plazaActive: boolean;
   safeZoneX: number;
   safeZoneY: number;
   safeZoneRadius: number;
@@ -152,7 +154,20 @@ export class AIController {
         }
       }
 
-      // 5. Landmark / Chest contesting
+      // 4.5 Injured AI seeks a nearby Healing Spring if safe
+      let targetSpring: { x: number; y: number } | null = null;
+      if (myHpRatio < 0.58) {
+        let bestSpringDist = 620;
+        for (const sp of ctx.springs) {
+          const d = Math.hypot(sp.x - ai.x, sp.y - ai.y);
+          if (d < bestSpringDist) {
+            bestSpringDist = d;
+            targetSpring = sp;
+          }
+        }
+      }
+
+      // 5. Landmark / Chest / Active Central Plaza contesting
       let targetLandmark: WorldLandmarkView | null = null;
       let landmarkDist = 780;
       if (ai.personality === 'treasure' || ai.personality === 'balanced' || mySwords >= 8) {
@@ -163,6 +178,12 @@ export class AIController {
             landmarkDist = d;
             targetLandmark = lm;
           }
+        }
+      }
+      if (!targetLandmark && ctx.plazaActive && myHpRatio > 0.5 && mySwords >= 6) {
+        const dPlaza = Math.hypot(ai.x, ai.y);
+        if (dPlaza < 950 && dPlaza > 90) {
+          targetLandmark = { x: 0, y: 0, active: true };
         }
       }
 
@@ -176,7 +197,13 @@ export class AIController {
           bestPreyScore > 120 ||
           (ai.personality === 'opportunist' && bestPrey.hp < bestPrey.maxHp * 0.6));
 
-      if (wantsHunt && bestPrey) {
+      if (targetSpring && myHpRatio < 0.46) {
+        const sx = targetSpring.x - ai.x;
+        const sy = targetSpring.y - ai.y;
+        const sd = Math.max(1, Math.hypot(sx, sy));
+        steerX += (sx / sd) * 2.2;
+        steerY += (sy / sd) * 2.2;
+      } else if (wantsHunt && bestPrey) {
         const px = bestPrey.x - ai.x;
         const py = bestPrey.y - ai.y;
         const pd = Math.max(1, Math.hypot(px, py));

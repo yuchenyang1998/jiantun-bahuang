@@ -99,6 +99,11 @@ export class CultivatorEntity implements CombatantView {
 
   public chillTimer = 0;
   public frenzyTimer = 0;
+  public windBoostTimer = 0;
+  public plazaBuffActive = false;
+  public springHealVfxCd = 0;
+  public hitFlashTimer = 0;
+  public isLeader = false;
   public lastDamagerId: string | null = null;
   public dangerDamageTick = 0;
 
@@ -111,10 +116,12 @@ export class CultivatorEntity implements CombatantView {
   private readonly vortexSprite: Phaser.GameObjects.Image;
   private readonly shieldGraphics: Phaser.GameObjects.Arc;
   private readonly labelText: Phaser.GameObjects.Text;
-  private readonly hpBarBg: Phaser.GameObjects.Rectangle;
-  private readonly hpBarFill: Phaser.GameObjects.Rectangle;
+  private readonly hpBarGfx: Phaser.GameObjects.Graphics;
+  private readonly crownSprite: Phaser.GameObjects.Image;
   private readonly swordSprites = new Map<number, Phaser.GameObjects.Image>();
   private walkPhase = Math.random() * Math.PI * 2;
+  private dashGhostTimer = 0;
+  private readonly baseBodyScale: number;
 
   constructor(scene: Phaser.Scene, init: CultivatorInit) {
     this.scene = scene;
@@ -169,34 +176,36 @@ export class CultivatorEntity implements CombatantView {
       .setDepth(16)
       .setVisible(false);
 
-    // 2.5D upright Wulin hero avatar
+    // 2.5D upright Wulin hero avatar (160×180 high-detail art)
     const texKey = init.character
       ? getCultivatorTextureKey(init.character.id)
       : getCultivatorTextureKey(this.isBoss ? 'boss' : init.aiSkinId ?? 'ai_0');
+    this.baseBodyScale = this.isBoss ? 0.62 : 0.48;
     this.bodySprite = scene.add
       .image(this.x, this.y, texKey)
       .setDepth(14)
-      .setScale(this.isBoss ? 0.78 : 0.62);
+      .setScale(this.baseBodyScale);
 
-    // Compact name & realm plate + HP bar
+    // Compact name & realm plate + crisp rounded capsule HP bar
     this.labelText = scene.add
-      .text(this.x, this.y - 36, this.name, {
+      .text(this.x, this.y - 48, this.name, {
         fontFamily: '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
         fontSize: this.isBoss ? '13px' : '11px',
         fontStyle: 'bold',
-        color: this.isPlayer ? '#fff7d6' : this.isBoss ? '#ff8598' : '#d8eef2',
-        stroke: '#071018',
-        strokeThickness: 3,
+        color: this.isPlayer ? '#fff9dc' : this.isBoss ? '#ffe28c' : '#f0faf4',
+        stroke: '#10261c',
+        strokeThickness: 3.2,
       })
       .setOrigin(0.5, 1)
       .setDepth(22);
 
-    const barW = this.isBoss ? 68 : 48;
-    this.hpBarBg = scene.add.rectangle(this.x, this.y - 31, barW, 5, 0x071018, 0.82).setDepth(21);
-    this.hpBarFill = scene.add
-      .rectangle(this.x - barW / 2, this.y - 31, barW, 5, this.isPlayer ? 0x4ee3a1 : this.isBoss ? 0xff4d6d : 0xff8a5b, 1)
-      .setOrigin(0, 0.5)
-      .setDepth(22);
+    this.hpBarGfx = scene.add.graphics().setDepth(21);
+
+    this.crownSprite = scene.add
+      .image(this.x, this.y - 72, 'vfx_crown')
+      .setDepth(23)
+      .setScale(0.76)
+      .setVisible(false);
 
     // Spawn starting swords
     if (init.character) {
@@ -230,16 +239,45 @@ export class CultivatorEntity implements CombatantView {
     const chillFactor = this.chillTimer > 0 ? 0.62 : 1;
     const burstFactor = this.burstTimer > 0 ? 1.85 : 1;
     const frenzyFactor = this.frenzyTimer > 0 ? 1 + this.devourFrenzyBonus : 1;
-    return (this.baseOrbitSpeed + realmBonus) * this.orbitSpeedMult * chillFactor * burstFactor * frenzyFactor;
+    const windFactor = this.windBoostTimer > 0 ? 1.32 : 1;
+    const plazaFactor = this.plazaBuffActive ? 1.12 : 1;
+    return (
+      (this.baseOrbitSpeed + realmBonus) *
+      this.orbitSpeedMult *
+      chillFactor *
+      burstFactor *
+      frenzyFactor *
+      windFactor *
+      plazaFactor
+    );
   }
 
   public get effectiveMoveSpeed(): number {
     const realmBonus = REALMS[this.realmIndex]?.speedBonus ?? 0;
     const chillFactor = this.chillTimer > 0 ? 0.66 : 1;
     const frenzyFactor = this.frenzyTimer > 0 ? 1.24 : 1;
+    const windFactor = this.windBoostTimer > 0 ? 1.38 : 1;
     // Slight nimble bonus when low sword count (allows retreat/kiting)
     const nimbleBonus = this.formation.swords.length <= 5 ? 1.09 : 1;
-    return (this.baseSpeed + realmBonus) * this.moveSpeedMult * chillFactor * frenzyFactor * nimbleBonus;
+    return (this.baseSpeed + realmBonus) * this.moveSpeedMult * chillFactor * frenzyFactor * windFactor * nimbleBonus;
+  }
+
+  public healInSpring(dt: number): number {
+    if (!this.alive) return 0;
+    const before = this.hp;
+    const healRate = this.maxHp * 0.14;
+    if (this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + healRate * dt);
+    }
+    // Also gently repair damaged orbiting blades while bathed in Spirit Spring
+    const swords = this.formation.swords;
+    for (let i = 0; i < swords.length; i++) {
+      const s = swords[i];
+      if (s.durability < s.maxDurability) {
+        s.durability = Math.min(s.maxDurability, s.durability + s.maxDurability * 0.18 * dt);
+      }
+    }
+    return this.hp - before;
   }
 
   public get effectiveMagnetRadius(): number {
@@ -442,6 +480,9 @@ export class CultivatorEntity implements CombatantView {
     if (this.shieldCd > 0) this.shieldCd = Math.max(0, this.shieldCd - dt);
     if (this.chillTimer > 0) this.chillTimer = Math.max(0, this.chillTimer - dt);
     if (this.frenzyTimer > 0) this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
+    if (this.windBoostTimer > 0) this.windBoostTimer = Math.max(0, this.windBoostTimer - dt);
+    if (this.springHealVfxCd > 0) this.springHealVfxCd = Math.max(0, this.springHealVfxCd - dt);
+    if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
 
     if (wasBurst && this.burstTimer <= 0) {
       this.formation.recomputeLayout(this.getStatModifiers().radiusMult);
@@ -486,19 +527,55 @@ export class CultivatorEntity implements CombatantView {
   }
 
   private updateVisuals(dt: number): void {
-    // 2.5D upright Wulin hero animation: lively running bounce + subtle tilt + horizontal flip
+    // 2.5D upright Wulin hero animation: lively running bounce + elastic squash/stretch + lean + flip
     const speed = Math.hypot(this.vx, this.vy);
     const moving = speed > 14 || this.dashTimer > 0;
-    this.walkPhase += dt * (moving ? 13.5 : 3.2);
-    const bobY = moving ? -Math.abs(Math.sin(this.walkPhase)) * 5.2 : Math.sin(this.walkPhase) * 1.6;
-    const tilt = moving ? Math.sin(this.walkPhase) * 0.085 : 0;
+    this.walkPhase += dt * (moving ? 14 : 3.2);
+    const stepWave = Math.sin(this.walkPhase);
+    const bobY = moving ? -Math.abs(stepWave) * 5.6 : stepWave * 1.8;
+    const tilt = moving ? stepWave * 0.095 : 0;
+    const squash = moving ? Math.abs(stepWave) * 0.045 : stepWave * 0.015;
 
-    this.bodySprite.setPosition(this.x, this.y - 6 + bobY);
+    this.bodySprite.setPosition(this.x, this.y - 8 + bobY);
     this.bodySprite.rotation = Phaser.Math.Linear(this.bodySprite.rotation, tilt, dt * 14);
+    this.bodySprite.setScale(this.baseBodyScale * (1 - squash * 0.65), this.baseBodyScale * (1 + squash));
     if (this.vx < -10) {
       this.bodySprite.setFlipX(true);
     } else if (this.vx > 10) {
       this.bodySprite.setFlipX(false);
+    }
+
+    if (this.hitFlashTimer > 0) {
+      this.bodySprite.setTintFill(0xffffff);
+    } else if (this.chillTimer > 0) {
+      this.bodySprite.setTint(0x9beeff);
+    } else {
+      this.bodySprite.clearTint();
+    }
+
+    // Spawn translucent dash or wind-boost afterimages!
+    if (this.dashTimer > 0 || (this.windBoostTimer > 0 && moving)) {
+      this.dashGhostTimer -= dt;
+      if (this.dashGhostTimer <= 0) {
+        this.dashGhostTimer = this.dashTimer > 0 ? 0.045 : 0.11;
+        const ghost = this.scene.add
+          .image(this.bodySprite.x, this.bodySprite.y, this.bodySprite.texture.key)
+          .setDepth(13)
+          .setScale(this.bodySprite.scaleX, this.bodySprite.scaleY)
+          .setFlipX(this.bodySprite.flipX)
+          .setAlpha(this.dashTimer > 0 ? 0.46 : 0.3)
+          .setTint(this.dashTimer > 0 ? (this.character?.primaryInt ?? 0x62eadc) : 0x7ef7e0);
+        this.scene.tweens.add({
+          targets: ghost,
+          alpha: 0,
+          scaleX: this.bodySprite.scaleX * 0.9,
+          scaleY: this.bodySprite.scaleY * 0.9,
+          duration: 210,
+          onComplete: () => ghost.destroy(),
+        });
+      }
+    } else {
+      this.dashGhostTimer = 0;
     }
 
     // Chill blue tint or frenzy red-gold tint
@@ -511,7 +588,6 @@ export class CultivatorEntity implements CombatantView {
     }
 
     // Aura Bagua + spinning blade-wind vortex ring scale with formation radius
-    const realm = REALMS[this.realmIndex] ?? REALMS[0];
     const targetAuraScale = Math.max(0.45, (this.formation.outerRadius * 1.65) / 256);
     this.auraSprite.setPosition(this.x, this.y + 4);
     this.auraSprite.rotation += dt * (0.45 + this.realmIndex * 0.12);
@@ -542,15 +618,37 @@ export class CultivatorEntity implements CombatantView {
       this.shieldGraphics.setVisible(false);
     }
 
-    // Floating name + realm + HP bar above 2.5D hero head
-    const barW = this.isBoss ? 68 : 50;
+    // Floating name + realm + crisp rounded capsule HP bar above 2.5D hero head
+    const barW = this.isBoss ? 72 : 52;
+    const barH = this.isBoss ? 8 : 6.5;
     const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
-    const headOffset = this.isBoss ? 58 : 48;
+    const headOffset = this.isBoss ? 62 : 50;
     this.labelText.setPosition(this.x, this.y - headOffset);
-    this.labelText.setText(`${realm.name.slice(0, 2)}·${this.name}`);
-    this.hpBarBg.setPosition(this.x, this.y - headOffset + 6);
-    this.hpBarFill.setPosition(this.x - barW / 2, this.y - headOffset + 6);
-    this.hpBarFill.width = barW * hpRatio;
+    this.labelText.setText(this.name);
+
+    if (this.isLeader) {
+      const floatY = Math.sin(this.walkPhase * 0.35) * 2.5;
+      this.crownSprite.setVisible(true).setPosition(this.x, this.y - headOffset - 22 + floatY);
+    } else {
+      this.crownSprite.setVisible(false);
+    }
+
+    const bx = this.x - barW / 2;
+    const by = this.y - headOffset + 3;
+    const fillColor = this.isPlayer ? 0x47e69b : this.isBoss ? 0xff3b5c : 0xff8a47;
+    this.hpBarGfx.clear();
+    this.hpBarGfx.fillStyle(0x0d2117, 0.82);
+    this.hpBarGfx.fillRoundedRect(bx - 1, by - 1, barW + 2, barH + 2, 4);
+    if (hpRatio > 0.01) {
+      const fw = Math.max(4, barW * hpRatio);
+      this.hpBarGfx.fillStyle(fillColor, 1);
+      this.hpBarGfx.fillRoundedRect(bx, by, fw, barH, 3);
+      // Glossy top highlight strip
+      this.hpBarGfx.fillStyle(0xffffff, 0.32);
+      this.hpBarGfx.fillRoundedRect(bx + 1, by + 0.8, Math.max(2, fw - 2), barH * 0.36, 1.5);
+    }
+    this.hpBarGfx.lineStyle(1, this.isPlayer ? 0xffe49c : 0x10261c, 0.78);
+    this.hpBarGfx.strokeRoundedRect(bx - 1, by - 1, barW + 2, barH + 2, 4);
 
     // Sync & position orbiting sword sprites in a radial blooming chrysanthemum formation!
     this.syncSwordSprites();
@@ -603,6 +701,10 @@ export class CultivatorEntity implements CombatantView {
     }
   }
 
+  public triggerHitFlash(): void {
+    this.hitFlashTimer = 0.11;
+  }
+
   public setMaxVisualSwords(cap: number): void {
     this.maxVisualSwords = cap;
   }
@@ -614,8 +716,8 @@ export class CultivatorEntity implements CombatantView {
     this.vortexSprite.destroy();
     this.shieldGraphics.destroy();
     this.labelText.destroy();
-    this.hpBarBg.destroy();
-    this.hpBarFill.destroy();
+    this.hpBarGfx.destroy();
+    this.crownSprite.destroy();
     for (const sprite of this.swordSprites.values()) {
       sprite.destroy();
     }

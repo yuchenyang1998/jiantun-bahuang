@@ -99,6 +99,17 @@ export const ICONS = {
     <rect x="4.5" y="9" width="11" height="8" rx="2"/>
     <path d="M7 9V6.5C7 4.8 8.3 3.5 10 3.5C11.7 3.5 13 4.8 13 6.5V9"/>
   </svg>`,
+
+  volumeOn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M11 5.5L6.5 9.2H3.5V14.8H6.5L11 18.5V5.5Z"/>
+    <path d="M15.2 8.8C16.4 9.9 16.4 14.1 15.2 15.2"/>
+    <path d="M18.2 6.4C20.5 8.8 20.5 15.2 18.2 17.6"/>
+  </svg>`,
+
+  volumeOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M11 5.5L6.5 9.2H3.5V14.8H6.5L11 18.5V5.5Z"/>
+    <path d="M16 9.5L21 14.5M21 9.5L16 14.5"/>
+  </svg>`,
 } as const;
 
 export function renderSwordMiniatureSvg(quality: QualityTier, element: SwordElement): string {

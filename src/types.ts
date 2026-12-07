@@ -199,6 +199,55 @@ export interface SaveData {
   settings: PlayerSettings;
 }
 
+export interface MinimapSnapshot {
+  mapRadius: number;
+  playerX: number;
+  playerY: number;
+  playerAngle: number;
+  safeZoneX: number;
+  safeZoneY: number;
+  safeZoneRadius: number;
+  targetZoneRadius: number;
+  hasShrinkZone: boolean;
+  enemies: Array<{
+    x: number;
+    y: number;
+    threat: 'weak' | 'even' | 'strong' | 'boss';
+  }>;
+  landmarks: Array<{
+    x: number;
+    y: number;
+    kind: 'chest' | 'tomb';
+  }>;
+  rareSwords: Array<{
+    x: number;
+    y: number;
+    color: string;
+  }>;
+  springs: Array<{
+    x: number;
+    y: number;
+  }>;
+  windPads: Array<{
+    x: number;
+    y: number;
+    ready: boolean;
+  }>;
+  plazaActive: boolean;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  power: number;
+  swords: number;
+  kills: number;
+  isPlayer: boolean;
+  isBoss: boolean;
+  realmShort: string;
+  realmColor: string;
+}
+
 export interface HudSnapshot {
   mode: GameModeId;
   power: number;
@@ -225,16 +274,11 @@ export interface HudSnapshot {
   shieldCdRatio: number;
   fps: number;
   qualityLevel: 'high' | 'medium' | 'low';
-  leaderboard: Array<{
-    id: string;
-    name: string;
-    power: number;
-    isPlayer: boolean;
-    realmShort: string;
-  }>;
+  leaderboard: LeaderboardEntry[];
   activeEventBanner: { title: string; subtitle: string; color: string } | null;
   topQualityTier: QualityTier;
   talentsCount: number;
+  minimap: MinimapSnapshot;
 }
 
 export interface MatchSummary {
@@ -254,4 +298,5 @@ export interface MatchSummary {
   newAchievements: AchievementConfig[];
   characterName: string;
   killerName?: string;
+  isNewRecord?: boolean;
 }

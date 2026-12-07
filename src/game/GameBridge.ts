@@ -18,10 +18,17 @@ export interface ToastEventPayload {
   accent?: string;
 }
 
+export interface KillstreakEventPayload {
+  count: number;
+  title: string;
+  accent: string;
+}
+
 type ListenerMap = {
   hud: (snapshot: HudSnapshot) => void;
   breakthrough: (payload: BreakthroughEventPayload) => void;
   toast: (payload: ToastEventPayload) => void;
+  killstreak: (payload: KillstreakEventPayload) => void;
   matchEnd: (summary: MatchSummary) => void;
   pausedChanged: (paused: boolean) => void;
   startMatch: (payload: StartMatchPayload) => void;
