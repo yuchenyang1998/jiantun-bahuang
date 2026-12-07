@@ -24,6 +24,8 @@ export interface CultivatorInit {
   character?: CharacterConfig;
   aiSkinId?: string;
   personality?: AIPersonality;
+  aiHpMult?: number;
+  aiSpeedMult?: number;
   metaBonuses?: {
     initSwordsLv: number;
     maxHpLv: number;
@@ -152,8 +154,10 @@ export class CultivatorEntity implements CombatantView {
       this.dashCdMult = init.character.dashCooldownMult;
       this.devourBonusRate = init.character.devourBonusRate;
     } else {
-      this.baseMaxHp = this.isBoss ? 520 : 120;
-      this.baseSpeed = this.isBoss ? 196 : 206;
+      const hpMult = init.aiHpMult ?? 1;
+      const spdMult = init.aiSpeedMult ?? 1;
+      this.baseMaxHp = Math.round((this.isBoss ? 520 : 120) * hpMult);
+      this.baseSpeed = Math.round((this.isBoss ? 196 : 206) * spdMult);
       this.baseOrbitSpeed = this.isBoss ? 2.6 : 2.22;
       this.magnetRange = 92;
       this.devourBonusRate = 1.0;
@@ -254,7 +258,9 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public get vampireBonus(): number {
-    return this.baseVampireBonus + this.synergyEffects.vampireBonus;
+    const burstVamp =
+      this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy' ? 0.55 : 0;
+    return this.baseVampireBonus + this.synergyEffects.vampireBonus + burstVamp;
   }
 
   public getBodyTextureKey(): string {
@@ -485,6 +491,9 @@ export class CultivatorEntity implements CombatantView {
     this.kills += 1;
     if (this.devourFrenzyBonus > 0) {
       this.frenzyTimer = 5.0;
+    }
+    if (this.character?.signatureId === 'crimson_frenzy' && this.burstCd > 0) {
+      this.burstCd = Math.max(0, this.burstCd * 0.6);
     }
     this.healHp(this.maxHp * (0.16 + this.synergyEffects.killHealPct));
   }

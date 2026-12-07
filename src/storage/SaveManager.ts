@@ -1,7 +1,8 @@
-import { ACHIEVEMENTS, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import { ACHIEVEMENTS, DIFFICULTIES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import type {
   AchievementConfig,
   CloudMeta,
+  DifficultyId,
   GameModeId,
   MetaUpgradeConfig,
   PlayerSettings,
@@ -35,6 +36,7 @@ export function createDefaultSave(): SaveData {
     spiritStones: 60,
     selectedCharacterId: 'lin_qingxuan',
     selectedModeId: 'survival',
+    selectedDifficulty: 'normal',
     unlockedCharacters: ['lin_qingxuan'],
     metaUpgrades: {
       initSwords: 0,
@@ -158,6 +160,13 @@ class SaveManagerImpl {
     this.save();
   }
 
+  public selectDifficulty(difficulty: DifficultyId): void {
+    if (difficulty in DIFFICULTIES) {
+      this.data.selectedDifficulty = difficulty;
+      this.save();
+    }
+  }
+
   public unlockCharacter(characterId: string, cost: number): boolean {
     if (this.data.unlockedCharacters.includes(characterId)) return true;
     if (this.data.spiritStones < cost) return false;
@@ -201,6 +210,7 @@ class SaveManagerImpl {
 
   public recordMatchResult(params: {
     mode: GameModeId;
+    difficulty?: DifficultyId;
     victory: boolean;
     rank: number;
     peakPower: number;
@@ -226,6 +236,7 @@ class SaveManagerImpl {
     this.data.totalSwordsDevoured += params.swordsDevoured;
     this.data.highestRealmIndex = Math.max(this.data.highestRealmIndex, params.realmIndex);
 
+    const diffMult = DIFFICULTIES[params.difficulty ?? this.data.selectedDifficulty ?? 'normal'].stoneMult;
     const stoneGainBonus = 1 + (this.data.metaUpgrades.stoneGain ?? 0) * 0.12;
     const rankBonus = params.victory ? 75 : Math.max(0, 45 - params.rank * 3);
     const rawStones =
@@ -234,7 +245,7 @@ class SaveManagerImpl {
       params.kills * 14 +
       Math.floor(params.peakPower / 180) +
       Math.floor(params.survivalSec / 18);
-    let earnedStones = Math.round(rawStones * stoneGainBonus);
+    let earnedStones = Math.round(rawStones * stoneGainBonus * diffMult);
 
     const newlyUnlocked: AchievementConfig[] = [];
     const check = (id: string, condition: boolean) => {

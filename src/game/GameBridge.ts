@@ -1,8 +1,9 @@
-import type { GameModeId, HudSnapshot, MatchSummary, TalentConfig } from '../types';
+import type { DifficultyId, GameModeId, HudSnapshot, MatchSummary, TalentConfig } from '../types';
 
 export interface StartMatchPayload {
   mode: GameModeId;
   characterId: string;
+  difficulty: DifficultyId;
 }
 
 export interface BreakthroughEventPayload {

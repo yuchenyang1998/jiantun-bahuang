@@ -1,6 +1,6 @@
 import { soundEngine, type VoiceId } from '../audio/SoundEngine';
 import { CHARACTERS, getCharacterById } from '../config/characters';
-import { ACHIEVEMENTS, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import { ACHIEVEMENTS, DIFFICULTY_LIST, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
 import { SYNERGIES } from '../config/synergies';
 import { SWORD_TYPE_LIST } from '../config/swordTypes';
@@ -8,7 +8,7 @@ import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload,
 import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
 import { cloudSaveService, type GlobalLeaderboardResult } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
-import type { GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
+import type { DifficultyId, GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 
 type ScreenState = 'home' | 'battle' | 'result';
@@ -186,6 +186,7 @@ export class UIManager {
     gameBridge.emit('startMatch', {
       mode: save.selectedModeId,
       characterId: save.selectedCharacterId,
+      difficulty: save.selectedDifficulty ?? 'normal',
     });
   }
 
@@ -357,6 +358,14 @@ export class UIManager {
                 .join('')}
             </div>
 
+            <div class="difficulty-strip">
+              ${DIFFICULTY_LIST.map((d) => {
+                const active = (save.selectedDifficulty ?? 'normal') === d.id;
+                const multText = d.stoneMult === 1 ? '1x' : `${d.stoneMult}x`;
+                return `<button class="diff-pill ${active ? 'active' : ''}" style="${active ? `color:${d.accentColor};` : ''}" data-action="select-difficulty" data-diff="${d.id}">${d.short} ${multText}</button>`;
+              }).join('')}
+            </div>
+
             <div class="mode-record-micro">
               ${
                 save.selectedModeId === 'survival'
@@ -514,7 +523,7 @@ export class UIManager {
           <div class="result-emblem">
             ${r.victory ? ICONS.crown : ICONS.crossedSwords}
           </div>
-          <h2 class="panel-title" style="color:${r.victory ? '#b3720d' : '#b82a2a'};">${title}</h2>
+          <h2 class="ceremony-title" style="color:${r.victory ? '#b3720d' : '#b82a2a'};">${title}</h2>
           <div class="result-appraisal-pill">${this.getMatchAppraisal(r)}</div>
           <p style="margin:6px 0 12px; font-size:12px; color:var(--ink-sub);">${subtitle}</p>
 
@@ -715,7 +724,7 @@ export class UIManager {
           <div class="modal-card">
             <div style="text-align:center; margin-bottom:12px;">
               <div style="font-size:11px; letter-spacing:2px; color:var(--jade); font-weight:700;">择一领悟</div>
-              <h2 class="panel-title" style="color:var(--gold-ink); font-size:25px; margin-top:2px;">破境 · ${bt.realmName}</h2>
+              <h2 class="ceremony-title" style="color:var(--gold-ink); margin-top:2px;">破境 · ${bt.realmName}</h2>
             </div>
             <div class="talent-list">
               ${bt.choices
@@ -772,6 +781,9 @@ export class UIManager {
                   </div>
                   <div style="font-size:11px; color:var(--jade); font-weight:700; margin-top:3px;">
                     ${ch.passiveTitle} · ${ch.passiveDesc}
+                  </div>
+                  <div class="hero-sig-box">
+                    <strong style="color:var(--gold-ink);">绝学：</strong>${ch.signatureDesc}
                   </div>
                   <div class="char-stat-bars">
                     <div class="char-meter">
@@ -1189,6 +1201,15 @@ export class UIManager {
             if (mode) {
               soundEngine.playUiClick();
               saveManager.selectMode(mode);
+              this.render();
+            }
+            break;
+          }
+          case 'select-difficulty': {
+            const diff = el.dataset.diff as DifficultyId;
+            if (diff) {
+              soundEngine.playUiClick();
+              saveManager.selectDifficulty(diff);
               this.render();
             }
             break;

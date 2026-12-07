@@ -1,4 +1,60 @@
-import type { AchievementConfig, AIPersonality, GameModeConfig, GameModeId, MetaUpgradeConfig } from '../types';
+import type {
+  AchievementConfig,
+  AIPersonality,
+  DifficultyConfig,
+  DifficultyId,
+  GameModeConfig,
+  GameModeId,
+  MetaUpgradeConfig,
+} from '../types';
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
+  casual: {
+    id: 'casual',
+    name: '初入江湖',
+    short: '轻松',
+    aiHpMult: 0.85,
+    aiSpeedMult: 0.94,
+    aiBonusSwords: -1,
+    aiMinQuality: 0,
+    zoneSpeedMult: 0.88,
+    bossIntervalSec: 64,
+    stoneMult: 1.0,
+    accentColor: '#63ebb2',
+  },
+  normal: {
+    id: 'normal',
+    name: '八荒争锋',
+    short: '标准',
+    aiHpMult: 1.0,
+    aiSpeedMult: 1.0,
+    aiBonusSwords: 0,
+    aiMinQuality: 0,
+    zoneSpeedMult: 1.0,
+    bossIntervalSec: 50,
+    stoneMult: 1.25,
+    accentColor: '#f5ce6b',
+  },
+  master: {
+    id: 'master',
+    name: '九霄天劫',
+    short: '宗师',
+    aiHpMult: 1.32,
+    aiSpeedMult: 1.07,
+    aiBonusSwords: 4,
+    aiMinQuality: 1,
+    zoneSpeedMult: 1.18,
+    bossIntervalSec: 36,
+    stoneMult: 1.65,
+    accentColor: '#ff7082',
+  },
+};
+
+export const DIFFICULTY_LIST: readonly DifficultyConfig[] = [
+  DIFFICULTIES.casual,
+  DIFFICULTIES.normal,
+  DIFFICULTIES.master,
+];
 
 export const GAME_MODES: Record<GameModeId, GameModeConfig> = {
   survival: {

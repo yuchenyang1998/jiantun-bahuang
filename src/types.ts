@@ -3,6 +3,22 @@ export type QualityTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type SwordElement = 'standard' | 'saber' | 'thunder' | 'ice' | 'fire' | 'vampire' | 'heavy';
 
 export type GameModeId = 'survival' | 'endless';
+export type DifficultyId = 'casual' | 'normal' | 'master';
+export type CharacterSignatureId = 'lotus_heal' | 'frost_nova' | 'thunder_blink' | 'crimson_frenzy';
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  name: string;
+  short: string;
+  aiHpMult: number;
+  aiSpeedMult: number;
+  aiBonusSwords: number;
+  aiMinQuality: QualityTier;
+  zoneSpeedMult: number;
+  bossIntervalSec: number;
+  stoneMult: number;
+  accentColor: string;
+}
 
 export type GraphicsQuality = 'auto' | 'high' | 'medium' | 'low';
 
@@ -65,6 +81,8 @@ export interface CharacterConfig {
   desc: string;
   passiveTitle: string;
   passiveDesc: string;
+  signatureId: CharacterSignatureId;
+  signatureDesc: string;
   primaryHex: string;
   primaryInt: number;
   accentHex: string;
@@ -193,6 +211,7 @@ export interface SaveData {
   spiritStones: number;
   selectedCharacterId: string;
   selectedModeId: GameModeId;
+  selectedDifficulty: DifficultyId;
   unlockedCharacters: string[];
   metaUpgrades: Record<MetaUpgradeConfig['id'], number>;
   discoveredQualities: number[];

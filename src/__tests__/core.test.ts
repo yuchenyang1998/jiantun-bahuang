@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeAlias, normalizeSyncCode, timingSafeEqual, validateSaveObject } from '../../functions/api/_shared';
+import { CHARACTERS } from '../config/characters';
+import { DIFFICULTIES } from '../config/meta';
 import { getRealmByPower } from '../config/realms';
 import { computeActiveSynergies, sumSynergyEffects } from '../config/synergies';
 import { rollTalentChoices } from '../config/talents';
@@ -201,5 +203,14 @@ describe('Cloud Save Validation & Security', () => {
     const agg = sumSynergyEffects(active);
     expect(agg.orbitSpeedBonus).toBeCloseTo(0.12);
     expect(agg.killHealPct).toBeCloseTo(0.12);
+  });
+
+  it('defines progressive difficulty scaling and distinct character signatures', () => {
+    expect(DIFFICULTIES.casual.stoneMult).toBeLessThan(DIFFICULTIES.normal.stoneMult);
+    expect(DIFFICULTIES.normal.stoneMult).toBeLessThan(DIFFICULTIES.master.stoneMult);
+    expect(DIFFICULTIES.casual.aiHpMult).toBeLessThan(DIFFICULTIES.master.aiHpMult);
+
+    const sigs = new Set(CHARACTERS.map((c) => c.signatureId));
+    expect(sigs.size).toBe(CHARACTERS.length);
   });
 });

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
 import { getCharacterById } from '../config/characters';
-import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, GAME_MODES } from '../config/meta';
+import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
 import { rollSwordElement } from '../config/swordTypes';
@@ -9,7 +9,7 @@ import { rollTalentChoices, TALENTS } from '../config/talents';
 import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
 import { cloudSaveService } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
-import type { GameModeId, HudSnapshot, MatchSummary, QualityTier, SwordElement } from '../types';
+import type { DifficultyId, GameModeId, HudSnapshot, MatchSummary, QualityTier, SwordElement } from '../types';
 import { AIController, type GroundLootView } from './AIController';
 import { resolvePairCombat, type CombatStepResult } from './CombatResolver';
 import { CultivatorEntity } from './CultivatorEntity';
@@ -74,6 +74,7 @@ interface WindPad {
 
 export class BattleScene extends Phaser.Scene {
   private mode: GameModeId = 'survival';
+  private difficulty: DifficultyId = 'normal';
   private mapRadius = 1850;
   private matchRunning = false;
   private matchPaused = false;
@@ -638,7 +639,9 @@ export class BattleScene extends Phaser.Scene {
     this.clearWorld();
 
     this.mode = payload.mode;
+    this.difficulty = payload.difficulty ?? 'normal';
     const modeCfg = GAME_MODES[this.mode];
+    const diffCfg = DIFFICULTIES[this.difficulty];
     this.mapRadius = modeCfg.mapRadius;
     this.safeZoneX = 0;
     this.safeZoneY = 0;
@@ -654,7 +657,7 @@ export class BattleScene extends Phaser.Scene {
     this.waitingForTalent = false;
     this.worldEventTimer = 18;
     this.endlessWaveTimer = 12;
-    this.endlessBossTimer = 48;
+    this.endlessBossTimer = diffCfg.bossIntervalSec;
     this.activeEventBanner = null;
     this.plazaActive = false;
     this.plazaTimer = 15;
@@ -736,6 +739,7 @@ export class BattleScene extends Phaser.Scene {
       ? 'hunter'
       : AI_PERSONALITIES[Math.floor(Math.random() * AI_PERSONALITIES.length)];
     const skinIdx = Math.floor(Math.random() * 6);
+    const diffCfg = DIFFICULTIES[this.difficulty];
     const ai = new CultivatorEntity(this, {
       id: `ai_${this.nextAiId++}`,
       name,
@@ -745,16 +749,21 @@ export class BattleScene extends Phaser.Scene {
       isBoss,
       aiSkinId: `ai_${skinIdx}`,
       personality,
+      aiHpMult: diffCfg.aiHpMult,
+      aiSpeedMult: diffCfg.aiSpeedMult,
       maxVisualSwords: this.perfMonitor.getMaxVisualSwords(false),
     });
 
-    // Give initial swords scaled by match progression
-    const swordCount = isBoss ? 22 + powerScaleLevel * 5 : 5 + Math.floor(Math.random() * 4) + powerScaleLevel * 3;
-    const minQ = Math.min(4, Math.floor(powerScaleLevel / 2)) as QualityTier;
-    const maxQ = Math.min(6, 2 + powerScaleLevel) as QualityTier;
+    // Give initial swords scaled by match progression & selected difficulty
+    const rawSwordCount = isBoss
+      ? 22 + powerScaleLevel * 5 + Math.max(0, diffCfg.aiBonusSwords)
+      : 5 + Math.floor(Math.random() * 4) + powerScaleLevel * 3 + diffCfg.aiBonusSwords;
+    const swordCount = Math.max(3, rawSwordCount);
+    const minQ = Math.min(4, Math.max(diffCfg.aiMinQuality, Math.floor(powerScaleLevel / 2))) as QualityTier;
+    const maxQ = Math.min(6, 2 + powerScaleLevel + (this.difficulty === 'master' ? 1 : 0)) as QualityTier;
     for (let i = 0; i < swordCount; i++) {
-      const q = rollQualityTier(isBoss ? 1.4 : powerScaleLevel * 0.35, minQ, maxQ);
-      const el = rollSwordElement(isBoss ? 0.45 : 0.1);
+      const q = rollQualityTier(isBoss ? 1.4 : powerScaleLevel * 0.35 + (this.difficulty === 'master' ? 0.4 : 0), minQ, maxQ);
+      const el = rollSwordElement(isBoss ? 0.45 : this.difficulty === 'master' ? 0.25 : 0.1);
       ai.addSword(q, el);
     }
 
@@ -870,6 +879,29 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.playVoice(isFemale ? 'skill_dash_f' : 'skill_dash_m', 2, 2600);
       soundEngine.vibrate(15);
       this.spawnShockwave(this.player.x, this.player.y, 0x62e8dc, 1.15);
+
+      // Lei Zhenzi signature: 雷闪天罚 — strike up to 2 nearby enemies with lightning arcs on dash!
+      if (this.player.character?.signatureId === 'thunder_blink') {
+        const targets = this.cultivators
+          .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 330)
+          .sort(
+            (a, b) =>
+              Math.hypot(a.x - this.player!.x, a.y - this.player!.y) -
+              Math.hypot(b.x - this.player!.x, b.y - this.player!.y)
+          )
+          .slice(0, 2);
+        const dmg = 22 + this.player.realmIndex * 8;
+        for (const t of targets) {
+          this.spawnLightningArc(this.player.x, this.player.y, t.x, t.y);
+          t.hp -= dmg;
+          t.triggerHitFlash();
+          this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#b894ff');
+          if (t.hp <= 0 && t.alive) {
+            t.alive = false;
+            this.handleCultivatorDeath(t, this.player);
+          }
+        }
+      }
     }
   }
 
@@ -878,10 +910,12 @@ export class BattleScene extends Phaser.Scene {
     if (this.player.triggerBurst()) {
       soundEngine.playSkillBurst();
       const isFemale = this.player.character?.id === 'su_hanyue';
+      const isCrimson = this.player.character?.signatureId === 'crimson_frenzy';
       soundEngine.playVoice(isFemale ? 'skill_burst_f' : 'skill_burst_m', 3, 1200);
       soundEngine.vibrate([22, 20, 28]);
       this.cameras.main.shake(180, 0.006);
-      this.spawnShockwave(this.player.x, this.player.y, 0xffd859, 2.4);
+      const burstColor = isCrimson ? 0xff4d6d : 0xffd859;
+      this.spawnShockwave(this.player.x, this.player.y, burstColor, 2.4);
       // Emit radial sword-qi slash arcs
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
@@ -889,7 +923,7 @@ export class BattleScene extends Phaser.Scene {
           this.player.x + Math.cos(a) * 55,
           this.player.y + Math.sin(a) * 55,
           a,
-          0xffd859
+          burstColor
         );
       }
     }
@@ -903,6 +937,31 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.playVoice(isFemale ? 'skill_shield_f' : 'skill_shield_m', 3, 1400);
       soundEngine.vibrate(20);
       this.spawnShockwave(this.player.x, this.player.y, 0x7be8ff, 1.6);
+
+      // Su Hanyue signature: 霜月冰环 — frost nova chills & knocks back nearby enemies on Shield!
+      if (this.player.character?.signatureId === 'frost_nova') {
+        this.spawnShockwave(this.player.x, this.player.y, 0x9ef6ff, 3.1);
+        const dmg = 16 + this.player.realmIndex * 6;
+        for (const t of this.cultivators) {
+          if (!t.alive || t.isPlayer) continue;
+          const dx = t.x - this.player.x;
+          const dy = t.y - this.player.y;
+          const d = Math.hypot(dx, dy);
+          if (d <= 290) {
+            t.applyChill(2.2);
+            t.hp -= dmg;
+            t.triggerHitFlash();
+            if (d > 1) {
+              t.applyKnockback((dx / d) * 190, (dy / d) * 190);
+            }
+            this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#8ceeff');
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, this.player);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1303,6 +1362,12 @@ export class BattleScene extends Phaser.Scene {
                 this.spawnShockwave(collector.x, collector.y, 0xfff4c2, 2.3);
                 this.spawnDamageText(collector.x, collector.y - 36, `凝练 · ${qCfg.name}!`, qCfg.colorHex);
               }
+              // Lin Qingxuan signature: 青莲聚灵 — heal 8% max HP on every 4-in-1 synthesis!
+              if (collector.character?.signatureId === 'lotus_heal') {
+                const healAmt = Math.round(collector.maxHp * 0.08);
+                collector.healHp(healAmt);
+                this.spawnDamageText(collector.x + 14, collector.y - 22, `+${healAmt}`, '#62f5c0');
+              }
               this.spawnShockwave(collector.x, collector.y, qCfg.colorInt, 1.6);
               gameBridge.emit('toast', {
                 text: `凝练 · ${qCfg.name}神兵`,
@@ -1369,8 +1434,9 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private updateSafeZone(dt: number): void {
+    const diffCfg = DIFFICULTIES[this.difficulty];
     if (this.safeZoneShrinking) {
-      const shrinkSpeed = 24 + this.zonePhase * 5;
+      const shrinkSpeed = (24 + this.zonePhase * 5) * diffCfg.zoneSpeedMult;
       this.safeZoneRadius = Math.max(this.targetZoneRadius, this.safeZoneRadius - shrinkSpeed * dt);
       if (this.safeZoneRadius <= this.targetZoneRadius + 1) {
         this.safeZoneShrinking = false;
@@ -1406,7 +1472,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.endlessBossTimer -= dt;
     if (this.endlessBossTimer <= 0) {
-      this.endlessBossTimer = 55;
+      this.endlessBossTimer = DIFFICULTIES[this.difficulty].bossIntervalSec;
       const scaleLv = Math.min(6, 1 + Math.floor(this.elapsedSec / 45));
       const bossNames = ['太虚剑尊', '血煞剑皇', '九霄雷帝', '幽冥剑圣'];
       const name = bossNames[Math.floor(Math.random() * bossNames.length)];
@@ -2216,6 +2282,7 @@ export class BattleScene extends Phaser.Scene {
 
     const { earnedStones, newAchievements, isNewRecord } = saveManager.recordMatchResult({
       mode: this.mode,
+      difficulty: this.difficulty,
       victory,
       rank: finalRank,
       peakPower: Math.max(this.player.peakPower, this.player.formation.totalPower),

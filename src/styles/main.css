@@ -20,7 +20,8 @@
   --text-light-sub: #d7ecdf;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif CN", serif;
+  --font-calligraphy: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif CN", serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
 }
 
@@ -224,25 +225,25 @@ body,
 
 .hero-title {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(38px, 10vw, 48px);
-  font-weight: 900;
-  letter-spacing: 8px;
-  padding-left: 8px;
-  line-height: 1.1;
+  font-family: var(--font-calligraphy);
+  font-size: clamp(46px, 12vw, 58px);
+  font-weight: 400;
+  letter-spacing: 6px;
+  padding-left: 6px;
+  line-height: 1.06;
   background: linear-gradient(180deg, #fffef6 0%, #ffe699 54%, #d99726 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  -webkit-text-stroke: 1px rgba(34, 58, 40, 0.55);
+  -webkit-text-stroke: 0.8px rgba(34, 58, 40, 0.55);
   filter: drop-shadow(0 3px 0 rgba(24, 52, 34, 0.86)) drop-shadow(0 8px 18px rgba(10, 32, 20, 0.44));
 }
 
 .seal-stamp {
   writing-mode: vertical-rl;
-  font-family: var(--font-serif);
-  font-size: 10px;
-  font-weight: 800;
+  font-family: var(--font-calligraphy);
+  font-size: 11px;
+  font-weight: 400;
   letter-spacing: 1px;
   padding: 4px 3px;
   border-radius: 4px;
@@ -308,7 +309,7 @@ body,
   letter-spacing: 0.6px;
 }
 
-/* Sculpted 228px Imperial Medallion Start Button */
+/* Sculpted 232px Imperial Medallion Start Button */
 .primary-cta {
   position: relative;
   width: 232px;
@@ -316,9 +317,9 @@ body,
   height: 52px;
   border: 2px solid #ffe49c;
   border-radius: 999px;
-  font-family: var(--font-serif);
-  font-size: 20px;
-  font-weight: 900;
+  font-family: var(--font-calligraphy);
+  font-size: 24px;
+  font-weight: 400;
   letter-spacing: 6px;
   padding-left: 6px;
   color: #fffaf0;
@@ -1577,9 +1578,9 @@ body,
 }
 
 .killstreak-title {
-  font-family: var(--font-serif);
-  font-size: 20px;
-  font-weight: 900;
+  font-family: var(--font-calligraphy);
+  font-size: 26px;
+  font-weight: 400;
   letter-spacing: 3px;
   color: #fff6d6;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
@@ -1607,11 +1608,11 @@ body,
   position: absolute;
   top: 16px;
   right: 16px;
-  font-family: var(--font-serif);
-  font-size: 13px;
-  font-weight: 900;
+  font-family: var(--font-calligraphy);
+  font-size: 16px;
+  font-weight: 400;
   letter-spacing: 2px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 6px;
   color: #c72420;
   border: 2px solid #c72420;
@@ -1970,4 +1971,53 @@ body,
   border-radius: 11px;
   background: var(--paper-card);
   border: 1px solid rgba(182, 152, 98, 0.32);
+}
+
+.ceremony-title {
+  margin: 0;
+  font-family: var(--font-calligraphy);
+  font-size: 32px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  line-height: 1.15;
+}
+
+.difficulty-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(11, 34, 24, 0.7);
+  border: 1px solid rgba(245, 206, 107, 0.32);
+  backdrop-filter: blur(6px);
+}
+
+.diff-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(226, 242, 233, 0.78);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.diff-pill.active {
+  background: rgba(255, 248, 224, 0.16);
+  border-color: currentColor;
+  font-weight: 800;
+}
+
+.hero-sig-box {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(25, 135, 100, 0.08);
+  border: 1px solid rgba(25, 135, 100, 0.22);
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--ink-main);
 }
