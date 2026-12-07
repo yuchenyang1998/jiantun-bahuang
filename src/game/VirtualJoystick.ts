@@ -32,22 +32,22 @@ export class VirtualJoystick {
     this.scene = scene;
 
     this.baseOuter = scene.add
-      .arc(0, 0, this.maxRadius, 0, 360, false, 0x0b1d29, 0.34)
-      .setStrokeStyle(2, 0x62e8dc, 0.55)
+      .arc(0, 0, this.maxRadius, 0, 360, false, 0x123326, 0.32)
+      .setStrokeStyle(2.2, 0xfff3c8, 0.72)
       .setScrollFactor(0)
       .setDepth(200)
       .setVisible(false);
 
     this.baseInner = scene.add
-      .arc(0, 0, this.maxRadius * 0.48, 0, 360, false, 0x62e8dc, 0.08)
-      .setStrokeStyle(1, 0xf5d06f, 0.32)
+      .arc(0, 0, this.maxRadius * 0.48, 0, 360, false, 0xf4cf73, 0.12)
+      .setStrokeStyle(1.2, 0xf4cf73, 0.42)
       .setScrollFactor(0)
       .setDepth(200)
       .setVisible(false);
 
     this.thumb = scene.add
-      .arc(0, 0, 22, 0, 360, false, 0x62e8dc, 0.72)
-      .setStrokeStyle(2, 0xfff5d6, 0.9)
+      .arc(0, 0, 22, 0, 360, false, 0xf5d47a, 0.85)
+      .setStrokeStyle(2.4, 0x264d3b, 0.9)
       .setScrollFactor(0)
       .setDepth(201)
       .setVisible(false);

@@ -1,21 +1,25 @@
 :root {
-  --bg-deep: #060e16;
-  --bg-ink: rgba(9, 20, 31, 0.84);
-  --bg-glass: rgba(12, 27, 40, 0.68);
-  --bg-card: rgba(14, 31, 46, 0.78);
-  --bg-card-hover: rgba(20, 44, 62, 0.88);
-  --border-subtle: rgba(132, 198, 208, 0.16);
-  --border-jade: rgba(94, 232, 220, 0.3);
-  --border-gold: rgba(242, 204, 114, 0.42);
-  --jade: #62eadc;
-  --jade-soft: rgba(98, 234, 220, 0.14);
-  --gold: #f4cf73;
-  --gold-deep: #c98924;
-  --vermilion: #d9464f;
-  --crimson: #ff5874;
-  --text-main: #f0f7f8;
-  --text-secondary: #a8c2ce;
-  --text-muted: #6f8d9c;
+  --bg-meadow: #529b55;
+  --pine-dark: #143628;
+  --pine-glass: rgba(16, 46, 34, 0.78);
+  --pine-soft: rgba(20, 56, 41, 0.62);
+  --paper-top: #fbf7ec;
+  --paper-bottom: #eee4cc;
+  --paper-card: #fffdf6;
+  --paper-card-alt: #f5eedb;
+  --ink-main: #1d352a;
+  --ink-sub: #4d6b5d;
+  --ink-muted: #789083;
+  --jade: #1b8c68;
+  --jade-bright: #52e8b8;
+  --gold: #f5ce6b;
+  --gold-ink: #b87c19;
+  --border-gold: rgba(204, 154, 62, 0.55);
+  --border-jade: rgba(94, 224, 178, 0.42);
+  --vermilion: #d63d33;
+  --vermilion-deep: #9e201b;
+  --text-light: #fffdf5;
+  --text-light-sub: #d7ecdf;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif CN", serif;
@@ -37,8 +41,8 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg-deep);
-  color: var(--text-main);
+  background: var(--bg-meadow);
+  color: var(--ink-main);
   font-family: var(--font-sans);
   touch-action: none;
   -webkit-font-smoothing: antialiased;
@@ -88,7 +92,7 @@ body,
   display: block;
 }
 
-/* ==================== HOME SCREEN ==================== */
+/* ==================== HOME SCREEN (Sunlit Green Wulin) ==================== */
 .home-screen {
   position: absolute;
   inset: 0;
@@ -96,15 +100,15 @@ body,
   flex-direction: column;
   justify-content: space-between;
   padding: calc(12px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
-  /* Clear open stage in center so live rotating sword array shines! */
+  /* Bright open emerald stage in the center; gentle pine mist only at top & bottom edges */
   background: linear-gradient(
     180deg,
-    rgba(5, 12, 19, 0.78) 0%,
-    rgba(6, 14, 22, 0.28) 24%,
-    rgba(6, 14, 22, 0.04) 48%,
-    rgba(6, 14, 22, 0.62) 70%,
-    rgba(5, 11, 18, 0.94) 90%,
-    rgba(5, 11, 18, 0.98) 100%
+    rgba(16, 48, 34, 0.56) 0%,
+    rgba(18, 52, 36, 0.14) 22%,
+    rgba(18, 52, 36, 0) 45%,
+    rgba(16, 46, 33, 0.25) 68%,
+    rgba(13, 39, 28, 0.84) 90%,
+    rgba(11, 33, 24, 0.94) 100%
   );
   pointer-events: auto;
 }
@@ -130,15 +134,14 @@ body,
   align-items: center;
   gap: 6px;
   height: 36px;
-  padding: 0 12px 0 9px;
+  padding: 0 13px 0 9px;
   border-radius: 999px;
-  background: rgba(8, 20, 31, 0.78);
-  border: 1px solid var(--border-gold);
-  backdrop-filter: blur(8px);
+  background: rgba(252, 247, 234, 0.94);
+  border: 1.5px solid #d4a446;
   font-size: 13px;
-  font-weight: 700;
-  color: var(--gold);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  font-weight: 800;
+  color: #8f5b0d;
+  box-shadow: 0 3px 12px rgba(13, 40, 26, 0.28);
 }
 
 .char-chip {
@@ -146,16 +149,16 @@ body,
   align-items: center;
   gap: 6px;
   height: 36px;
-  padding: 0 11px 0 6px;
+  padding: 0 12px 0 6px;
   border-radius: 999px;
-  background: rgba(8, 20, 31, 0.76);
-  border: 1px solid var(--border-jade);
-  backdrop-filter: blur(8px);
-  color: var(--text-main);
+  background: rgba(252, 247, 234, 0.94);
+  border: 1.5px solid rgba(40, 126, 92, 0.5);
+  color: var(--ink-main);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 800;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  box-shadow: 0 3px 12px rgba(13, 40, 26, 0.24);
+  transition: transform 0.12s ease;
 }
 
 .char-chip:active {
@@ -173,32 +176,32 @@ body,
   font-size: 12px;
   font-weight: 800;
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
 }
 
 .icon-btn {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: 1px solid var(--border-jade);
-  background: rgba(8, 20, 31, 0.78);
-  backdrop-filter: blur(8px);
-  color: var(--text-main);
+  border: 1.5px solid #d4a446;
+  background: rgba(252, 247, 234, 0.94);
+  color: var(--ink-main);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  box-shadow: 0 3px 12px rgba(13, 40, 26, 0.24);
+  transition: transform 0.12s ease;
 }
 
 .icon-btn:active {
   transform: scale(0.9);
 }
 
-/* Title Plaque positioned cleanly above the live rotating cultivator */
+/* Title Plaque: Calligraphy Gold-Ivory over Sunlit Bamboo Sky */
 .home-title-area {
   text-align: center;
-  margin-top: 6px;
+  margin-top: 8px;
   pointer-events: none;
 }
 
@@ -213,16 +216,16 @@ body,
 .hero-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(36px, 9.5vw, 46px);
+  font-size: clamp(38px, 10vw, 48px);
   font-weight: 900;
   letter-spacing: 8px;
   padding-left: 8px;
   line-height: 1.1;
-  background: linear-gradient(180deg, #fffdf2 0%, #f7d983 48%, #c98521 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 4px 18px rgba(244, 207, 115, 0.25));
+  color: #fffaf0;
+  text-shadow:
+    0 2px 0 #7a4b10,
+    0 4px 0 #264733,
+    0 8px 20px rgba(11, 34, 22, 0.55);
 }
 
 .seal-stamp {
@@ -232,34 +235,40 @@ body,
   font-weight: 800;
   letter-spacing: 1px;
   padding: 4px 3px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #e04a52, #a8242e);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #e0443d, #a61f1a);
   color: #fff6e6;
-  border: 1px solid rgba(255, 224, 178, 0.45);
-  box-shadow: 0 2px 10px rgba(185, 38, 48, 0.42);
+  border: 1px solid rgba(255, 228, 178, 0.72);
+  box-shadow: 0 3px 10px rgba(96, 18, 16, 0.45);
 }
 
 .title-ornament {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  background: rgba(16, 46, 33, 0.54);
+  border: 1px solid rgba(255, 236, 178, 0.35);
+  backdrop-filter: blur(4px);
 }
 
 .ornament-line {
-  width: 34px;
+  width: 20px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(244, 207, 115, 0.65), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 230, 155, 0.8), transparent);
 }
 
 .hero-sub {
   font-size: 12px;
-  color: var(--text-secondary);
+  color: #fff5d9;
   letter-spacing: 3px;
+  font-weight: 600;
 }
 
-/* Open stage spacer so live sword showcase is unobstructed */
+/* Open sunlit stage spacer */
 .home-stage-spacer {
   flex: 1;
   min-height: 140px;
@@ -274,19 +283,20 @@ body,
 .stage-char-caption {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
+  gap: 7px;
+  padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(7, 16, 25, 0.62);
-  border: 1px solid rgba(98, 234, 220, 0.22);
-  backdrop-filter: blur(6px);
+  background: rgba(252, 247, 234, 0.88);
+  border: 1px solid rgba(204, 154, 62, 0.58);
+  box-shadow: 0 4px 14px rgba(14, 42, 28, 0.25);
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--ink-sub);
+  font-weight: 600;
 }
 
 .stage-char-caption strong {
-  color: var(--text-main);
-  font-weight: 700;
+  color: var(--ink-main);
+  font-weight: 800;
 }
 
 /* Bottom Home Control Deck */
@@ -305,28 +315,28 @@ body,
   gap: 8px;
   padding: 5px;
   border-radius: 16px;
-  background: rgba(8, 19, 30, 0.78);
-  border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(10px);
+  background: rgba(250, 245, 232, 0.94);
+  border: 1.5px solid rgba(204, 154, 62, 0.6);
+  box-shadow: 0 6px 22px rgba(10, 34, 22, 0.34);
 }
 
 .mode-tab {
   position: relative;
   padding: 10px 10px;
   border-radius: 12px;
-  border: 1px solid transparent;
+  border: 1.5px solid transparent;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink-sub);
   text-align: left;
   cursor: pointer;
   transition: all 0.16s ease;
 }
 
 .mode-tab.active {
-  background: linear-gradient(155deg, rgba(24, 58, 72, 0.92), rgba(13, 31, 44, 0.95));
-  border-color: var(--border-gold);
-  color: var(--text-main);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 240, 190, 0.14);
+  background: linear-gradient(155deg, #1d5943, #133c2e);
+  border-color: #e6ba5c;
+  color: var(--text-light);
+  box-shadow: 0 4px 14px rgba(16, 52, 38, 0.35);
 }
 
 .mode-tab:active {
@@ -351,50 +361,51 @@ body,
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(98, 234, 220, 0.12);
+  background: rgba(27, 140, 104, 0.12);
   color: var(--jade);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .mode-tab.active .mode-tab-badge {
-  background: rgba(244, 207, 115, 0.18);
-  color: var(--gold);
+  background: rgba(245, 206, 107, 0.22);
+  color: #ffe28c;
 }
 
 .mode-tab-desc {
   margin-top: 4px;
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .mode-tab.active .mode-tab-desc {
-  color: var(--text-secondary);
+  color: var(--text-light-sub);
 }
 
-/* Primary Carved Gold CTA Button */
+/* Primary Vermilion-Gold Lacquer Wulin Start CTA */
 .primary-cta {
   position: relative;
   width: 100%;
-  height: 52px;
-  border: 1px solid rgba(255, 244, 204, 0.72);
-  border-radius: 14px;
+  height: 54px;
+  border: 2px solid #ffe49c;
+  border-radius: 15px;
   font-family: var(--font-serif);
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 900;
   letter-spacing: 6px;
   padding-left: 6px;
-  color: #1b1206;
-  background: linear-gradient(135deg, #fff3c4 0%, #f4cb68 48%, #cf8b22 100%);
+  color: #fff9eb;
+  text-shadow: 0 2px 4px rgba(96, 16, 12, 0.55);
+  background: linear-gradient(180deg, #f05a3e 0%, #cf332a 56%, #a31d19 100%);
   box-shadow:
-    0 8px 26px rgba(244, 203, 104, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -2px 0 rgba(138, 84, 12, 0.4);
+    0 8px 24px rgba(158, 32, 27, 0.45),
+    inset 0 1px 0 rgba(255, 238, 198, 0.65),
+    inset 0 -3px 0 rgba(102, 16, 14, 0.45);
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.12s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease;
 }
 
 .primary-cta::after {
@@ -402,15 +413,15 @@ body,
   position: absolute;
   top: -50%;
   left: -60%;
-  width: 42%;
+  width: 40%;
   height: 200%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 245, 214, 0.38), transparent);
   transform: rotate(22deg);
-  animation: ctaSheen 3.8s ease-in-out infinite;
+  animation: ctaSheen 3.6s ease-in-out infinite;
 }
 
 @keyframes ctaSheen {
-  0%, 62% { left: -60%; }
+  0%, 60% { left: -60%; }
   100% { left: 135%; }
 }
 
@@ -418,32 +429,32 @@ body,
   transform: scale(0.97);
 }
 
-/* Clean 4-column Bottom Navigation Dock */
+/* Clean 4-column Xuan-Paper Bottom Dock */
 .home-dock {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   padding: 6px;
   border-radius: 16px;
-  background: rgba(8, 19, 30, 0.82);
-  border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(10px);
+  background: rgba(251, 246, 234, 0.95);
+  border: 1.5px solid rgba(204, 154, 62, 0.55);
+  box-shadow: 0 6px 20px rgba(10, 34, 22, 0.3);
 }
 
 .dock-btn {
-  padding: 8px 4px;
+  padding: 7px 4px;
   border-radius: 11px;
   background: transparent;
   border: 1px solid transparent;
-  color: var(--text-secondary);
+  color: var(--ink-main);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  transition: background 0.14s ease, transform 0.1s ease;
 }
 
 .dock-btn .svg-ico {
@@ -453,16 +464,16 @@ body,
 }
 
 .dock-btn:active {
-  background: rgba(98, 234, 220, 0.12);
-  color: var(--text-main);
+  background: rgba(27, 140, 104, 0.12);
   transform: scale(0.94);
 }
 
-/* ==================== BATTLE HUD (Slim & Non-Intrusive) ==================== */
+/* ==================== BATTLE HUD (Crisp Pine-Jade over Sunlit Grass) ==================== */
 .battle-hud {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  color: var(--text-light);
 }
 
 .hud-top {
@@ -479,12 +490,13 @@ body,
 .hud-status-pill {
   justify-self: start;
   width: 100%;
-  max-width: 152px;
-  background: rgba(7, 17, 26, 0.62);
-  border: 1px solid rgba(98, 234, 220, 0.22);
+  max-width: 154px;
+  background: var(--pine-glass);
+  border: 1px solid rgba(245, 206, 107, 0.48);
   border-radius: 12px;
   padding: 6px 9px;
   backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(12, 36, 22, 0.34);
 }
 
 .hud-status-head {
@@ -505,14 +517,14 @@ body,
 .hud-power-val {
   font-size: 12px;
   font-weight: 800;
-  color: var(--gold);
+  color: #ffe082;
   font-variant-numeric: tabular-nums;
 }
 
 .hud-bar-track {
-  height: 5px;
+  height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.16);
   overflow: hidden;
   margin-top: 4px;
 }
@@ -533,7 +545,7 @@ body,
   justify-content: space-between;
   margin-top: 4px;
   font-size: 10px;
-  color: var(--text-secondary);
+  color: var(--text-light-sub);
   font-variant-numeric: tabular-nums;
 }
 
@@ -542,24 +554,27 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(7, 17, 26, 0.64);
-  border: 1px solid rgba(244, 207, 115, 0.28);
+  background: var(--pine-glass);
+  border: 1px solid rgba(245, 206, 107, 0.48);
   backdrop-filter: blur(6px);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
+  color: var(--text-light);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 14px rgba(12, 36, 22, 0.3);
 }
 
 .hud-center-capsule.shrinking {
-  border-color: rgba(255, 88, 116, 0.72);
-  color: #ff9bac;
+  background: rgba(140, 22, 34, 0.85);
+  border-color: #ff9bac;
+  color: #fff;
 }
 
 .hud-dot-sep {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .hud-right-col {
@@ -574,14 +589,15 @@ body,
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  border: 1px solid rgba(98, 234, 220, 0.25);
-  background: rgba(7, 17, 26, 0.62);
+  border: 1px solid rgba(245, 206, 107, 0.5);
+  background: var(--pine-glass);
   backdrop-filter: blur(6px);
-  color: var(--text-main);
+  color: var(--text-light);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  box-shadow: 0 4px 12px rgba(12, 36, 22, 0.28);
 }
 
 .hud-pause-btn:active {
@@ -589,12 +605,13 @@ body,
 }
 
 .hud-rank-box {
-  background: rgba(6, 15, 24, 0.48);
+  background: rgba(16, 44, 32, 0.64);
   border-radius: 10px;
-  padding: 4px 7px;
-  min-width: 92px;
+  padding: 4px 8px;
+  min-width: 94px;
   font-size: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 240, 196, 0.22);
+  backdrop-filter: blur(4px);
 }
 
 .rank-row {
@@ -602,12 +619,12 @@ body,
   justify-content: space-between;
   gap: 6px;
   line-height: 1.48;
-  color: rgba(212, 230, 236, 0.78);
+  color: rgba(236, 248, 240, 0.88);
   font-variant-numeric: tabular-nums;
 }
 
 .rank-row.me {
-  color: var(--gold);
+  color: #ffe285;
   font-weight: 800;
 }
 
@@ -616,9 +633,9 @@ body,
   top: calc(74px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
-  background: linear-gradient(90deg, rgba(8, 19, 30, 0.2), rgba(10, 24, 38, 0.88) 18%, rgba(10, 24, 38, 0.88) 82%, rgba(8, 19, 30, 0.2));
-  border-top: 1px solid var(--border-gold);
-  border-bottom: 1px solid var(--border-gold);
+  background: linear-gradient(90deg, rgba(16, 46, 33, 0.25), rgba(16, 46, 33, 0.92) 16%, rgba(16, 46, 33, 0.92) 84%, rgba(16, 46, 33, 0.25));
+  border-top: 1.5px solid #f2cf72;
+  border-bottom: 1.5px solid #f2cf72;
   padding: 6px 22px;
   text-align: center;
   max-width: 88vw;
@@ -628,15 +645,15 @@ body,
 .hud-danger-flash {
   position: absolute;
   inset: 0;
-  border: 3px solid rgba(255, 77, 109, 0.65);
-  box-shadow: inset 0 0 36px rgba(255, 45, 85, 0.32);
+  border: 4px solid rgba(255, 48, 82, 0.78);
+  box-shadow: inset 0 0 40px rgba(200, 20, 48, 0.42);
   pointer-events: none;
-  animation: pulseDanger 0.9s infinite alternate;
+  animation: pulseDanger 0.85s infinite alternate;
 }
 
 @keyframes pulseDanger {
-  from { opacity: 0.42; }
-  to { opacity: 0.92; }
+  from { opacity: 0.45; }
+  to { opacity: 0.95; }
 }
 
 .toast-stack {
@@ -652,15 +669,14 @@ body,
 }
 
 .toast-item {
-  background: rgba(8, 20, 31, 0.82);
-  border: 1px solid var(--border-gold);
+  background: rgba(16, 44, 32, 0.9);
+  border: 1.5px solid #f4cf73;
   border-radius: 999px;
   padding: 5px 14px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
-  backdrop-filter: blur(6px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 16px rgba(10, 32, 20, 0.42);
   animation: toastPop 0.22s ease-out;
 }
 
@@ -669,7 +685,7 @@ body,
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Bottom-Right Ergonomic Right-Thumb Skill Arc */
+/* Bottom-Right Ergonomic Skill Medallions */
 .skill-arc {
   position: absolute;
   right: 14px;
@@ -682,9 +698,9 @@ body,
 .skill-orb {
   position: absolute;
   border-radius: 50%;
-  border: 1.5px solid rgba(244, 207, 115, 0.52);
-  background: radial-gradient(circle at 32% 28%, rgba(28, 66, 84, 0.88), rgba(8, 19, 30, 0.92));
-  color: var(--text-main);
+  border: 2px solid #f4cf73;
+  background: radial-gradient(circle at 32% 28%, rgba(30, 94, 69, 0.94), rgba(14, 42, 31, 0.96));
+  color: var(--text-light);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -692,7 +708,7 @@ body,
   cursor: pointer;
   overflow: hidden;
   pointer-events: auto;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 20px rgba(12, 36, 22, 0.48), inset 0 1px 0 rgba(255, 248, 224, 0.25);
   transition: transform 0.1s ease, box-shadow 0.15s ease;
 }
 
@@ -705,8 +721,9 @@ body,
   bottom: 0;
   width: 68px;
   height: 68px;
-  border-color: var(--jade);
-  border-width: 2px;
+  background: radial-gradient(circle at 32% 28%, #e85d3d, #a8221d);
+  border-color: #ffe49c;
+  border-width: 2.5px;
 }
 
 .skill-orb.burst {
@@ -724,8 +741,8 @@ body,
 }
 
 .skill-orb.active-glow {
-  border-color: #fff3b8;
-  box-shadow: 0 0 22px rgba(244, 207, 115, 0.72), inset 0 0 12px rgba(244, 207, 115, 0.35);
+  border-color: #fff6c9;
+  box-shadow: 0 0 24px rgba(255, 218, 96, 0.85), inset 0 0 12px rgba(255, 225, 130, 0.42);
 }
 
 .skill-orb-ico {
@@ -743,18 +760,17 @@ body,
 
 .skill-orb-label {
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.5px;
   margin-top: 1px;
-  color: rgba(240, 247, 248, 0.9);
+  color: #fffaf0;
 }
 
-/* True Conic-Gradient Radial Cooldown Sweep */
 .skill-cd-sweep {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(rgba(4, 10, 16, 0.82) var(--cd-deg, 0deg), transparent 0deg);
+  background: conic-gradient(rgba(10, 26, 18, 0.82) var(--cd-deg, 0deg), transparent 0deg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -764,12 +780,12 @@ body,
   text-shadow: 0 1px 4px #000;
 }
 
-/* ==================== BOTTOM SHEETS & CEREMONIAL MODALS ==================== */
+/* ==================== WARM XUAN-PAPER SCROLL SHEETS & MODALS ==================== */
 .sheet-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(4, 9, 15, 0.62);
-  backdrop-filter: blur(5px);
+  background: rgba(11, 32, 22, 0.46);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -781,16 +797,17 @@ body,
 .sheet-panel {
   width: 100%;
   max-width: 480px;
-  max-height: 78vh;
+  max-height: 80vh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, rgba(14, 31, 46, 0.97) 0%, rgba(7, 16, 25, 0.99) 100%);
-  border-top: 1.5px solid var(--border-gold);
-  border-left: 1px solid var(--border-subtle);
-  border-right: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, var(--paper-top) 0%, var(--paper-bottom) 100%);
+  color: var(--ink-main);
+  border-top: 2.5px solid #d4a446;
+  border-left: 1px solid rgba(204, 154, 62, 0.4);
+  border-right: 1px solid rgba(204, 154, 62, 0.4);
   border-radius: 22px 22px 0 0;
   padding: 10px 16px calc(18px + var(--safe-bottom));
-  box-shadow: 0 -12px 42px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 -12px 38px rgba(10, 32, 20, 0.36);
   animation: sheetSlideUp 0.22s cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
@@ -800,10 +817,10 @@ body,
 }
 
 .sheet-handle {
-  width: 38px;
+  width: 40px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(244, 207, 115, 0.35);
+  background: rgba(168, 126, 52, 0.38);
   margin: 0 auto 10px;
 }
 
@@ -816,8 +833,8 @@ body,
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(4, 9, 15, 0.76);
-  backdrop-filter: blur(8px);
+  background: rgba(11, 32, 22, 0.56);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -833,38 +850,38 @@ body,
   max-width: 420px;
   max-height: 86vh;
   overflow-y: auto;
-  background: linear-gradient(170deg, rgba(14, 32, 46, 0.97), rgba(7, 16, 25, 0.99));
-  border: 1px solid var(--border-gold);
+  background: linear-gradient(180deg, var(--paper-top) 0%, var(--paper-bottom) 100%);
+  color: var(--ink-main);
+  border: 2px solid #d4a446;
   border-radius: 18px;
   padding: 20px 16px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 240, 192, 0.14);
+  box-shadow: 0 18px 46px rgba(10, 32, 20, 0.46), inset 0 1px 0 #ffffff;
   animation: modalPop 0.2s cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
-/* Delicate Xianxia gold corner filigree */
 .modal-card::before,
 .modal-card::after {
   content: "";
   position: absolute;
-  width: 14px;
-  height: 14px;
-  border-color: var(--gold);
+  width: 15px;
+  height: 15px;
+  border-color: var(--vermilion);
   border-style: solid;
   pointer-events: none;
-  opacity: 0.7;
+  opacity: 0.65;
 }
 
 .modal-card::before {
   top: 7px;
   left: 7px;
-  border-width: 1.5px 0 0 1.5px;
+  border-width: 2px 0 0 2px;
   border-radius: 4px 0 0 0;
 }
 
 .modal-card::after {
   bottom: 7px;
   right: 7px;
-  border-width: 0 1.5px 1.5px 0;
+  border-width: 0 2px 2px 0;
   border-radius: 0 0 4px 0;
 }
 
@@ -889,9 +906,9 @@ body,
 .panel-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--gold);
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--ink-main);
   letter-spacing: 2px;
 }
 
@@ -899,18 +916,18 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--jade);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold-ink);
 }
 
 .close-btn {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-secondary);
+  border: 1px solid rgba(130, 108, 66, 0.28);
+  background: rgba(255, 253, 245, 0.9);
+  color: var(--ink-sub);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -921,7 +938,7 @@ body,
   transform: scale(0.9);
 }
 
-/* Cards & Lists */
+/* Scroll Cards & Lists */
 .item-list {
   display: flex;
   flex-direction: column;
@@ -931,15 +948,16 @@ body,
 .panel-item {
   padding: 12px;
   border-radius: 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background: var(--paper-card);
+  border: 1px solid rgba(182, 152, 98, 0.32);
+  box-shadow: 0 2px 8px rgba(34, 58, 44, 0.06);
   transition: border-color 0.15s ease;
 }
 
 .panel-item.selected {
-  border-color: var(--gold);
-  background: linear-gradient(150deg, rgba(22, 52, 68, 0.9), rgba(12, 27, 40, 0.94));
-  box-shadow: 0 0 18px rgba(244, 207, 115, 0.14);
+  border-color: var(--jade);
+  background: linear-gradient(155deg, #ffffff, #ebf8f1);
+  box-shadow: 0 4px 14px rgba(27, 140, 104, 0.15);
 }
 
 .row-between {
@@ -956,29 +974,32 @@ body,
   gap: 5px;
   padding: 7px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 240, 195, 0.55);
-  background: linear-gradient(135deg, #f9dd86, #d18f24);
-  color: #191106;
+  border: 1px solid #f0c259;
+  background: linear-gradient(180deg, #ef5d3e, #c82f26);
+  color: #fffdf5;
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(176, 38, 30, 0.26);
 }
 
 .mini-btn.secondary {
-  background: rgba(98, 234, 220, 0.12);
-  border-color: var(--border-jade);
+  background: #e6f5ee;
+  border-color: rgba(27, 140, 104, 0.45);
   color: var(--jade);
+  box-shadow: none;
 }
 
 .mini-btn.danger {
-  background: rgba(255, 88, 116, 0.12);
-  border-color: rgba(255, 88, 116, 0.42);
-  color: #ff8ea1;
+  background: #fdebec;
+  border-color: rgba(214, 61, 51, 0.42);
+  color: var(--vermilion);
+  box-shadow: none;
 }
 
 .mini-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -986,15 +1007,18 @@ body,
   transform: scale(0.95);
 }
 
-/* Character stat mini bars */
 .char-stat-row {
   display: flex;
   gap: 12px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px dashed rgba(130, 114, 78, 0.24);
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--ink-sub);
+}
+
+.char-stat-row strong {
+  color: var(--ink-main);
 }
 
 .level-pips {
@@ -1005,32 +1029,32 @@ body,
 
 .level-pip {
   width: 18px;
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(29, 53, 42, 0.12);
 }
 
 .level-pip.filled {
-  background: linear-gradient(90deg, var(--jade), var(--gold));
+  background: linear-gradient(90deg, #1b8c68, #e6aa38);
 }
 
-/* Codex Miniature Sword Grid */
+/* Codex Miniature Sword Cards */
 .codex-sword-card {
   display: flex;
   align-items: center;
   gap: 11px;
   padding: 10px 12px;
   border-radius: 13px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background: var(--paper-card);
+  border: 1px solid rgba(182, 152, 98, 0.34);
 }
 
 .sword-preview-badge {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 11px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), rgba(6, 14, 22, 0.8));
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle, #2a5f48, #143326);
+  border: 1.5px solid #d4a446;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1055,22 +1079,23 @@ body,
   gap: 12px;
   padding: 12px;
   border-radius: 14px;
-  background: rgba(14, 33, 48, 0.92);
-  border: 1px solid var(--border-jade);
+  background: var(--paper-card);
+  border: 1.5px solid rgba(27, 140, 104, 0.35);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  box-shadow: 0 3px 10px rgba(24, 50, 36, 0.08);
+  transition: transform 0.12s ease;
 }
 
 .talent-card:active {
   transform: scale(0.97);
 }
 
-.talent-card.rarity-rare { border-color: rgba(72, 184, 255, 0.58); }
-.talent-card.rarity-epic { border-color: rgba(192, 123, 255, 0.62); }
+.talent-card.rarity-rare { border-color: #2c8cd6; }
+.talent-card.rarity-epic { border-color: #9048d6; }
 .talent-card.rarity-legendary {
-  border-color: rgba(255, 216, 89, 0.85);
-  background: linear-gradient(135deg, rgba(66, 46, 16, 0.85), rgba(16, 33, 48, 0.96));
+  border-color: #d99518;
+  background: linear-gradient(135deg, #fffaf0, #fdf0cc);
 }
 
 .talent-seal {
@@ -1078,7 +1103,7 @@ body,
   height: 44px;
   border-radius: 12px;
   border: 1.5px solid var(--jade);
-  background: rgba(7, 17, 26, 0.78);
+  background: #173d2e;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1095,7 +1120,7 @@ body,
   gap: 6px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(6, 15, 23, 0.7);
+  background: rgba(29, 53, 42, 0.08);
   margin-bottom: 12px;
 }
 
@@ -1104,16 +1129,16 @@ body,
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--ink-sub);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .tab-btn.active {
-  background: rgba(98, 234, 220, 0.14);
-  border-color: var(--border-jade);
-  color: var(--text-main);
+  background: #1a543f;
+  color: #fffdf5;
+  box-shadow: 0 2px 8px rgba(20, 62, 46, 0.25);
 }
 
 .stat-grid-2 {
@@ -1126,21 +1151,21 @@ body,
 .stat-box {
   padding: 10px 8px;
   border-radius: 12px;
-  background: rgba(10, 23, 35, 0.86);
-  border: 1px solid var(--border-subtle);
+  background: var(--paper-card);
+  border: 1px solid rgba(182, 152, 98, 0.34);
   text-align: center;
 }
 
 .stat-box .label {
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--ink-muted);
 }
 
 .stat-box .val {
   margin-top: 3px;
   font-size: 17px;
   font-weight: 800;
-  color: var(--gold);
+  color: var(--gold-ink);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1149,46 +1174,48 @@ body,
   align-items: center;
   justify-content: space-between;
   padding: 11px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px dashed rgba(130, 114, 78, 0.24);
   font-size: 13px;
-  color: var(--text-main);
+  font-weight: 600;
+  color: var(--ink-main);
 }
 
 .toggle-chip {
   padding: 6px 13px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(10, 24, 36, 0.88);
-  color: var(--text-secondary);
+  border: 1px solid rgba(130, 114, 78, 0.3);
+  background: var(--paper-card);
+  color: var(--ink-sub);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .toggle-chip.on {
-  background: rgba(98, 234, 220, 0.16);
-  border-color: var(--jade);
-  color: var(--jade);
+  background: #1b6b50;
+  border-color: #14543e;
+  color: #fffdf5;
 }
 
 .section-heading {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--gold);
+  font-weight: 800;
+  color: var(--gold-ink);
   letter-spacing: 1px;
   margin: 4px 0 8px;
 }
 
 .result-emblem {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
   margin: 0 auto 8px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle, rgba(244, 207, 115, 0.2), rgba(8, 19, 30, 0.8));
-  border: 1px solid var(--border-gold);
+  background: radial-gradient(circle, #225c46, #113024);
+  border: 2px solid #e0b24d;
+  box-shadow: 0 4px 16px rgba(18, 52, 36, 0.28);
 }
 
 .result-emblem svg {

@@ -166,11 +166,11 @@ export class UIManager {
           <div class="home-title-area">
             <div class="title-lockup">
               <h1 class="hero-title">剑吞八荒</h1>
-              <span class="seal-stamp">御剑</span>
+              <span class="seal-stamp">武林</span>
             </div>
             <div class="title-ornament">
               <span class="ornament-line"></span>
-              <span class="hero-sub">万剑成阵 · 吞噬破境</span>
+              <span class="hero-sub">翠竹演武 · 万剑争锋</span>
               <span class="ornament-line"></span>
             </div>
           </div>
@@ -178,7 +178,7 @@ export class UIManager {
 
         <div class="home-stage-spacer">
           <div class="stage-char-caption">
-            <strong style="color:${char.primaryHex};">${char.epithet}</strong>
+            <strong style="color:var(--jade);">${char.epithet}</strong>
             <span>·</span>
             <span>${char.passiveTitle}</span>
           </div>
@@ -209,7 +209,7 @@ export class UIManager {
               .join('')}
           </div>
 
-          <button class="primary-cta" data-action="start-battle">御剑启程</button>
+          <button class="primary-cta" data-action="start-battle">踏入武林 · 开战</button>
 
           <div class="home-dock">
             <button class="dock-btn" data-action="open-characters">
@@ -311,8 +311,8 @@ export class UIManager {
           <div class="result-emblem">
             ${r.victory ? ICONS.crown : ICONS.crossedSwords}
           </div>
-          <h2 class="panel-title" style="color:${r.victory ? '#f4cf73' : '#ff7a90'};">${title}</h2>
-          <p style="margin:6px 0 12px; font-size:12px; color:var(--text-secondary);">${subtitle}</p>
+          <h2 class="panel-title" style="color:${r.victory ? '#b3720d' : '#b82a2a'};">${title}</h2>
+          <p style="margin:6px 0 12px; font-size:12px; color:var(--ink-sub);">${subtitle}</p>
 
           <div class="stat-grid-2">
             <div class="stat-box">
@@ -335,14 +335,14 @@ export class UIManager {
 
           <div class="panel-item" style="margin-bottom:14px; border-color:var(--border-gold);">
             <div class="row-between">
-              <span style="font-size:13px; color:var(--text-secondary);">本局收获灵石</span>
-              <span class="panel-balance" style="font-size:17px; color:var(--gold);">
+              <span style="font-size:13px; color:var(--ink-sub); font-weight:600;">本局收获灵石</span>
+              <span class="panel-balance" style="font-size:17px; color:var(--gold-ink);">
                 <span class="svg-ico">${ICONS.spiritStone}</span> +${r.earnedStones}
               </span>
             </div>
             ${
               r.newAchievements.length > 0
-                ? `<div style="margin-top:8px; text-align:left; font-size:11px; color:var(--jade); line-height:1.5;">
+                ? `<div style="margin-top:8px; text-align:left; font-size:11px; color:var(--jade); font-weight:600; line-height:1.5;">
                     新达成成就：${r.newAchievements.map((a) => `【${a.name}】+${a.rewardStones}`).join('、')}
                    </div>`
                 : ''
@@ -361,19 +361,19 @@ export class UIManager {
   private buildModalHtml(): string {
     if (this.modal === 'breakthrough' && this.latestBreakthrough) {
       const bt = this.latestBreakthrough;
-      const rarityMeta: Record<string, { label: string; color: string }> = {
-        common: { label: '凡阶秘法', color: '#8bd8cf' },
-        rare: { label: '玄阶剑诀', color: '#48b8ff' },
-        epic: { label: '地阶神通', color: '#c07bff' },
-        legendary: { label: '仙阶至宝', color: '#ffd859' },
+      const rarityMeta: Record<string, { label: string; sealColor: string; inkColor: string }> = {
+        common: { label: '凡阶秘法', sealColor: '#7be8cf', inkColor: '#1b7a5b' },
+        rare: { label: '玄阶剑诀', sealColor: '#78ccff', inkColor: '#1a6eb8' },
+        epic: { label: '地阶神通', sealColor: '#d7a8ff', inkColor: '#7332b8' },
+        legendary: { label: '仙阶至宝', sealColor: '#ffd859', inkColor: '#b57409' },
       };
       return `
         <div class="modal-backdrop">
           <div class="modal-card">
             <div style="text-align:center; margin-bottom:14px;">
-              <div style="font-size:11px; letter-spacing:3px; color:var(--jade);">境界突破 · 择一领悟</div>
-              <h2 class="panel-title" style="color:${bt.realmColor}; font-size:26px; margin-top:4px;">${bt.realmName}</h2>
-              <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">${bt.realmTitle} · 气血上限与剑阵威压提升</div>
+              <div style="font-size:11px; letter-spacing:3px; color:var(--jade); font-weight:700;">境界突破 · 择一领悟</div>
+              <h2 class="panel-title" style="color:var(--gold-ink); font-size:26px; margin-top:4px;">${bt.realmName}</h2>
+              <div style="font-size:12px; color:var(--ink-sub); margin-top:3px;">${bt.realmTitle} · 气血上限与剑阵威压提升</div>
             </div>
             <div class="talent-list">
               ${bt.choices
@@ -381,13 +381,13 @@ export class UIManager {
                   const rm = rarityMeta[t.rarity] ?? rarityMeta.common;
                   return `
                   <button class="talent-card rarity-${t.rarity}" data-action="pick-talent" data-id="${t.id}">
-                    ${renderTalentSealSvg(t.applyKey, rm.color)}
+                    ${renderTalentSealSvg(t.applyKey, rm.sealColor)}
                     <div style="flex:1; min-width:0;">
                       <div class="row-between">
-                        <span style="font-size:15px; font-weight:800; color:var(--text-main);">${t.name}</span>
-                        <span style="font-size:10px; font-weight:700; color:${rm.color};">${rm.label}</span>
+                        <span style="font-size:15px; font-weight:800; color:var(--ink-main);">${t.name}</span>
+                        <span style="font-size:10px; font-weight:800; color:${rm.inkColor};">${rm.label}</span>
                       </div>
-                      <div style="font-size:12px; color:var(--text-secondary); margin-top:4px; line-height:1.42;">${t.desc}</div>
+                      <div style="font-size:12px; color:var(--ink-sub); margin-top:4px; line-height:1.42;">${t.desc}</div>
                     </div>
                   </button>
                 `;
@@ -425,13 +425,13 @@ export class UIManager {
                             ${ch.name[0]}
                           </div>
                           <div style="min-width:0;">
-                            <div style="font-weight:800; font-size:15px;">${ch.name} <span style="font-size:11px; color:${ch.primaryHex}; font-weight:600;">${ch.epithet}</span></div>
-                            <div style="font-size:11px; color:var(--jade); margin-top:2px;">${ch.passiveTitle} · ${ch.passiveDesc}</div>
+                            <div style="font-weight:800; font-size:15px; color:var(--ink-main);">${ch.name} <span style="font-size:11px; color:var(--gold-ink); font-weight:700;">${ch.epithet}</span></div>
+                            <div style="font-size:11px; color:var(--jade); font-weight:600; margin-top:2px;">${ch.passiveTitle} · ${ch.passiveDesc}</div>
                           </div>
                         </div>
                         ${
                           selected
-                            ? `<span style="font-size:12px; color:var(--gold); font-weight:800; white-space:nowrap;">已出战</span>`
+                            ? `<span style="font-size:12px; color:var(--jade); font-weight:800; white-space:nowrap;">已出战</span>`
                             : unlocked
                               ? `<button class="mini-btn secondary" data-action="select-char" data-id="${ch.id}">出战</button>`
                               : `<button class="mini-btn" data-action="unlock-char" data-id="${ch.id}" ${save.spiritStones < ch.cost ? 'disabled' : ''}>${ch.cost} 解锁</button>`
@@ -478,13 +478,13 @@ export class UIManager {
                     <div class="panel-item">
                       <div class="row-between">
                         <div style="min-width:0;">
-                          <div style="font-weight:800; font-size:14px;">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:600;">Lv.${lv}/${up.maxLevel}</span></div>
-                          <div style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${up.desc}（${up.perLevelLabel}）</div>
+                          <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
+                          <div style="font-size:11px; color:var(--ink-sub); margin-top:3px;">${up.desc}（${up.perLevelLabel}）</div>
                           <div class="level-pips">${pips}</div>
                         </div>
                         ${
                           maxed
-                            ? `<span style="font-size:12px; color:var(--gold); font-weight:800; white-space:nowrap;">已圆满</span>`
+                            ? `<span style="font-size:12px; color:var(--gold-ink); font-weight:800; white-space:nowrap;">已圆满</span>`
                             : `<button class="mini-btn" data-action="buy-upgrade" data-id="${up.id}" ${save.spiritStones < cost ? 'disabled' : ''}>${cost} 灵石</button>`
                         }
                       </div>
@@ -520,17 +520,18 @@ export class UIManager {
                   <div class="item-list" style="margin-bottom:14px;">
                     ${QUALITIES.map((q) => {
                       const found = save.discoveredQualities.includes(q.tier);
+                      const paperQualityInk = ['#4d6359', '#167a52', '#1766b5', '#6e32b8', '#c45b0e', '#c22346', '#a66b07'][q.tier] ?? '#1d352a';
                       return `
-                        <div class="codex-sword-card" style="border-color:${found ? q.colorHex + '55' : 'var(--border-subtle)'}; opacity:${found ? 1 : 0.5};">
-                          <div class="sword-preview-badge" style="border-color:${found ? q.colorHex + '77' : 'rgba(255,255,255,0.12)'};">
+                        <div class="codex-sword-card" style="opacity:${found ? 1 : 0.58};">
+                          <div class="sword-preview-badge">
                             ${renderSwordMiniatureSvg(q.tier, 'standard')}
                           </div>
                           <div style="flex:1; min-width:0;">
                             <div class="row-between">
-                              <span style="font-weight:800; font-size:13px; color:${q.colorHex};">${q.name}飞剑</span>
-                              <span style="font-size:11px; color:var(--text-muted);">战力 ${q.powerValue}</span>
+                              <span style="font-weight:800; font-size:13px; color:${paperQualityInk};">${q.name}飞剑</span>
+                              <span style="font-size:11px; color:var(--ink-muted);">战力 ${q.powerValue}</span>
                             </div>
-                            <div style="font-size:11px; color:var(--text-secondary); margin-top:3px; line-height:1.38;">${found ? q.lore : '战斗中拾取或凝练后点亮图鉴。'}</div>
+                            <div style="font-size:11px; color:var(--ink-sub); margin-top:3px; line-height:1.38;">${found ? q.lore : '战斗中拾取或凝练后点亮图鉴。'}</div>
                           </div>
                         </div>
                       `;
@@ -540,17 +541,25 @@ export class UIManager {
                   <div class="item-list">
                     ${SWORD_TYPE_LIST.map((el) => {
                       const found = save.discoveredElements.includes(el.id);
+                      const paperElInk: Record<string, string> = {
+                        standard: '#225e4a',
+                        thunder: '#1c63b8',
+                        ice: '#0f788f',
+                        fire: '#c44516',
+                        vampire: '#b31f53',
+                        heavy: '#9c6611',
+                      };
                       return `
-                        <div class="codex-sword-card" style="border-color:${found ? el.accentHex + '55' : 'var(--border-subtle)'}; opacity:${found ? 1 : 0.55};">
-                          <div class="sword-preview-badge" style="border-color:${el.accentHex + '77'};">
+                        <div class="codex-sword-card" style="opacity:${found ? 1 : 0.6};">
+                          <div class="sword-preview-badge">
                             ${renderSwordMiniatureSvg(3, el.id)}
                           </div>
                           <div style="flex:1; min-width:0;">
                             <div class="row-between">
-                              <span style="font-weight:800; font-size:13px; color:${el.accentHex};">${el.name}</span>
-                              <span style="font-size:11px; color:var(--gold);">${el.traitTitle}</span>
+                              <span style="font-weight:800; font-size:13px; color:${paperElInk[el.id] ?? '#1d352a'};">${el.name}</span>
+                              <span style="font-size:11px; color:var(--gold-ink); font-weight:700;">${el.traitTitle}</span>
                             </div>
-                            <div style="font-size:11px; color:var(--text-secondary); margin-top:3px; line-height:1.38;">${el.traitDesc}</div>
+                            <div style="font-size:11px; color:var(--ink-sub); margin-top:3px; line-height:1.38;">${el.traitDesc}</div>
                           </div>
                         </div>
                       `;
@@ -581,15 +590,15 @@ export class UIManager {
                     ${ACHIEVEMENTS.map((a) => {
                       const done = save.unlockedAchievements.includes(a.id);
                       return `
-                        <div class="panel-item" style="border-color:${done ? 'var(--border-gold)' : 'var(--border-subtle)'}; opacity:${done ? 1 : 0.62};">
+                        <div class="panel-item" style="border-color:${done ? 'var(--border-gold)' : 'rgba(182,152,98,0.28)'}; opacity:${done ? 1 : 0.68};">
                           <div class="row-between">
-                            <span style="display:inline-flex; align-items:center; gap:6px; font-weight:800; font-size:13px; color:${done ? 'var(--gold)' : 'var(--text-main)'};">
-                              <span class="svg-ico" style="width:15px;height:15px;color:${done ? 'var(--gold)' : 'var(--text-muted)'};">${done ? ICONS.check : ICONS.lock}</span>
+                            <span style="display:inline-flex; align-items:center; gap:6px; font-weight:800; font-size:13px; color:${done ? 'var(--gold-ink)' : 'var(--ink-main)'};">
+                              <span class="svg-ico" style="width:15px;height:15px;color:${done ? 'var(--jade)' : 'var(--ink-muted)'};">${done ? ICONS.check : ICONS.lock}</span>
                               ${a.name}
                             </span>
-                            <span style="font-size:11px; color:var(--jade); font-weight:700;">+${a.rewardStones} 灵石</span>
+                            <span style="font-size:11px; color:var(--jade); font-weight:800;">+${a.rewardStones} 灵石</span>
                           </div>
-                          <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">${a.desc}</div>
+                          <div style="font-size:11px; color:var(--ink-sub); margin-top:4px;">${a.desc}</div>
                         </div>
                       `;
                     }).join('')}
@@ -650,7 +659,7 @@ export class UIManager {
             </div>
           `
             : `
-            <div style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(6,15,24,0.6); font-size:11px; color:var(--text-secondary); line-height:1.55;">
+            <div style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(29,53,42,0.08); font-size:11px; color:var(--ink-sub); line-height:1.55;">
               操作指引：单手任意滑动控向，右下角触发「冲刺 / 万剑 / 护体」；电脑端支持 WASD + Space / E / Q。
             </div>
           `
@@ -904,7 +913,7 @@ export class UIManager {
       r.eventBanner.style.borderColor = snap.activeEventBanner.color;
       r.eventBanner.innerHTML = `
         <div style="font-size:12px; font-weight:800; color:${snap.activeEventBanner.color};">${snap.activeEventBanner.title}</div>
-        <div style="font-size:10px; color:var(--text-secondary); margin-top:1px;">${snap.activeEventBanner.subtitle}</div>
+        <div style="font-size:10px; color:var(--text-light-sub); margin-top:1px;">${snap.activeEventBanner.subtitle}</div>
       `;
     } else {
       r.eventBanner.style.display = 'none';

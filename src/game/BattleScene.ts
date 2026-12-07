@@ -87,6 +87,16 @@ export class BattleScene extends Phaser.Scene {
   private arenaOverlay!: Phaser.GameObjects.Graphics;
   private centerBagua!: Phaser.GameObjects.Image;
   private edgeIndicators!: Phaser.GameObjects.Graphics;
+  private scenerySprites: Phaser.GameObjects.Image[] = [];
+  private ambientPetals: Array<{
+    sprite: Phaser.GameObjects.Image;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    rotSpeed: number;
+    sway: number;
+  }> = [];
 
   // Live lobby showcase visuals
   private lobbyBody: Phaser.GameObjects.Image | null = null;
@@ -119,18 +129,27 @@ export class BattleScene extends Phaser.Scene {
   public create(): void {
     TextureBakery.bakeAll(this);
 
-    // Rich tiled ink-wash background
+    // Rich sunlit emerald Wulin grass background
     this.add
       .tileSprite(0, 0, 5600, 5600, 'arena_tile')
       .setDepth(0)
       .setOrigin(0.5);
 
+    // Central carved stone Taiji martial arts plaza (青石演武台)
+    this.add
+      .image(0, 0, 'wulin_plaza')
+      .setDepth(1)
+      .setScale(1.18);
+
     this.centerBagua = this.add
       .image(0, 0, 'formation_bagua')
-      .setDepth(1)
-      .setScale(2.8)
-      .setAlpha(0.11)
-      .setTint(0x5ae6da);
+      .setDepth(2)
+      .setScale(1.75)
+      .setAlpha(0.18)
+      .setTint(0xfff2c2);
+
+    this.populateWulinScenery();
+    this.initAmbientPetals();
 
     this.arenaOverlay = this.add.graphics().setDepth(3);
     this.edgeIndicators = this.add.graphics().setScrollFactor(0).setDepth(180);
@@ -190,6 +209,91 @@ export class BattleScene extends Phaser.Scene {
     }
     this.vfxList = [];
     this.edgeIndicators.clear();
+  }
+
+  private populateWulinScenery(): void {
+    for (const s of this.scenerySprites) s.destroy();
+    this.scenerySprites = [];
+
+    // Ring of picturesque bamboo & peach blossom trees framing the central martial arts plaza
+    const innerRingCount = 8;
+    for (let i = 0; i < innerRingCount; i++) {
+      const a = (i / innerRingCount) * Math.PI * 2 + 0.25;
+      const dist = 335 + (i % 2) * 35;
+      const key = i % 3 === 0 ? 'prop_peach' : 'prop_bamboo';
+      const img = this.add
+        .image(Math.cos(a) * dist, Math.sin(a) * dist, key)
+        .setDepth(2)
+        .setScale(0.86 + (i % 3) * 0.08)
+        .setRotation((i * 1.1) % (Math.PI * 2))
+        .setAlpha(0.94);
+      this.scenerySprites.push(img);
+    }
+
+    // Scenic bamboo groves, peach trees & sword steles distributed across the outer Wulin arena
+    const outerCount = 54;
+    for (let i = 0; i < outerCount; i++) {
+      // Deterministic golden-angle spread for harmonious placement
+      const a = i * 2.39996;
+      const r = 470 + Math.sqrt((i + 1) / outerCount) * 1420;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      const kindRoll = i % 7;
+      const key = kindRoll === 0 || kindRoll === 3 ? 'prop_peach' : kindRoll === 5 ? 'prop_stele' : 'prop_bamboo';
+      const img = this.add
+        .image(x, y, key)
+        .setDepth(2)
+        .setScale(key === 'prop_stele' ? 0.92 : 0.78 + (i % 4) * 0.1)
+        .setRotation(key === 'prop_stele' ? 0 : (i * 0.7) % (Math.PI * 2))
+        .setAlpha(0.92);
+      this.scenerySprites.push(img);
+    }
+  }
+
+  private initAmbientPetals(): void {
+    for (const p of this.ambientPetals) p.sprite.destroy();
+    this.ambientPetals = [];
+    const w = Math.max(400, this.cameras.main.width);
+    const h = Math.max(700, this.cameras.main.height);
+
+    for (let i = 0; i < 16; i++) {
+      const isPetal = i % 2 === 0;
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      const sprite = this.add
+        .image(x, y, isPetal ? 'vfx_petal' : 'vfx_leaf')
+        .setScrollFactor(0)
+        .setDepth(170)
+        .setScale(0.75 + Math.random() * 0.45)
+        .setAlpha(0.68);
+      this.ambientPetals.push({
+        sprite,
+        x,
+        y,
+        vx: -18 - Math.random() * 24,
+        vy: 16 + Math.random() * 22,
+        rotSpeed: (Math.random() - 0.5) * 2.4,
+        sway: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  private stepAmbientPetals(dt: number): void {
+    const w = Math.max(360, this.cameras.main.width);
+    const h = Math.max(600, this.cameras.main.height);
+    for (let i = 0; i < this.ambientPetals.length; i++) {
+      const p = this.ambientPetals[i];
+      p.sway += dt * 1.8;
+      p.x += (p.vx + Math.sin(p.sway) * 10) * dt;
+      p.y += p.vy * dt;
+      if (p.x < -24) p.x = w + 20;
+      if (p.y > h + 24) {
+        p.y = -20;
+        p.x = Math.random() * (w + 80);
+      }
+      p.sprite.setPosition(p.x, p.y);
+      p.sprite.rotation += p.rotSpeed * dt;
+    }
   }
 
   private clearLobbyShowcase(): void {
@@ -534,7 +638,8 @@ export class BattleScene extends Phaser.Scene {
 
   public update(_time: number, deltaMs: number): void {
     const dt = Math.min(0.05, deltaMs / 1000);
-    this.centerBagua.rotation += dt * 0.06;
+    this.centerBagua.rotation += dt * 0.05;
+    this.stepAmbientPetals(dt);
 
     if (!this.matchRunning) {
       this.stepLobbyShowcase(dt);
@@ -1107,22 +1212,24 @@ export class BattleScene extends Phaser.Scene {
     const g = this.arenaOverlay;
     g.clear();
 
-    // Outer world wall
-    g.lineStyle(6, 0x3dc4be, 0.35);
+    // Outer Wulin boundary fence ring in warm carved gold-jade
+    g.lineStyle(8, 0x265433, 0.55);
+    g.strokeCircle(0, 0, this.mapRadius + 4);
+    g.lineStyle(4, 0xf2cf72, 0.72);
     g.strokeCircle(0, 0, this.mapRadius);
 
-    // Subtle concentric arena guide rings
-    g.lineStyle(2, 0x5ee8dc, 0.08);
+    // Subtle concentric arena distance rings
+    g.lineStyle(2, 0xf5ecd2, 0.18);
     g.strokeCircle(0, 0, this.mapRadius * 0.65);
-    g.strokeCircle(0, 0, this.mapRadius * 0.32);
+    g.strokeCircle(0, 0, this.mapRadius * 0.34);
 
-    // Safe zone boundary (Battle Royale mode)
+    // Safe zone boundary (Battle Royale mode) — super vivid crimson on green grass
     if (this.mode === 'survival') {
-      const pulse = 0.65 + Math.sin(this.elapsedSec * 4) * 0.25;
-      g.lineStyle(6, 0xff4d6d, pulse);
+      const pulse = 0.75 + Math.sin(this.elapsedSec * 4) * 0.22;
+      g.lineStyle(7, 0xff2e55, pulse);
       g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius);
-      g.lineStyle(18, 0xff2b55, 0.14);
-      g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius + 10);
+      g.lineStyle(22, 0xb8183b, 0.18);
+      g.strokeCircle(this.safeZoneX, this.safeZoneY, this.safeZoneRadius + 12);
     }
   }
 

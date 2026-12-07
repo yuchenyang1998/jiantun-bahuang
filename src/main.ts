@@ -13,7 +13,7 @@ function bootstrap(): void {
   const config: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
     parent: gameParent,
-    backgroundColor: '#071018',
+    backgroundColor: '#529b55',
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
