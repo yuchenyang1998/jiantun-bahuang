@@ -330,42 +330,34 @@ export class BattleScene extends Phaser.Scene {
       .setScale(0.82);
 
     const specialEl: SwordElement = char.elementBonus?.element ?? 'standard';
-    const innerCount = 8;
-    const outerCount = 14;
+    // 3-ring blooming radial chrysanthemum showcase showing progressive sword shapes & sizes!
+    const showcaseRings: Array<{ count: number; radius: number; qualities: QualityTier[] }> = [
+      { count: 14, radius: 60, qualities: [0, 1] },
+      { count: 20, radius: 102, qualities: [2, 3, 4] },
+      { count: 12, radius: 146, qualities: [4, 5, 6] },
+    ];
 
-    for (let i = 0; i < innerCount; i++) {
-      const q: QualityTier = i % 2 === 0 ? 3 : 2;
-      const el: SwordElement = i % 2 === 0 ? specialEl : 'standard';
-      const sprite = this.add
-        .image(0, 0, getSwordTextureKey(q, el))
-        .setDepth(10)
-        .setScale(0.48 * getQuality(q).scale);
-      this.lobbySwords.push({
-        sprite,
-        ring: 0,
-        baseAngle: (i / innerCount) * Math.PI * 2,
-        radius: 74,
-      });
-    }
-
-    for (let i = 0; i < outerCount; i++) {
-      const q: QualityTier = i % 5 === 0 ? 6 : i % 2 === 0 ? 4 : 1;
-      const el: SwordElement = i % 3 === 0 ? specialEl : 'standard';
-      const sprite = this.add
-        .image(0, 0, getSwordTextureKey(q, el))
-        .setDepth(11)
-        .setScale(0.46 * getQuality(q).scale);
-      this.lobbySwords.push({
-        sprite,
-        ring: 1,
-        baseAngle: (i / outerCount) * Math.PI * 2,
-        radius: 122,
-      });
-    }
+    showcaseRings.forEach((ringSpec, ringIdx) => {
+      for (let i = 0; i < ringSpec.count; i++) {
+        const q = ringSpec.qualities[i % ringSpec.qualities.length];
+        const el: SwordElement = i % 3 === 0 ? specialEl : 'standard';
+        const sprite = this.add
+          .image(0, 0, getSwordTextureKey(q, el))
+          .setDepth(10 + ringIdx)
+          .setScale(0.46 * getQuality(q).scale);
+        const stagger = ringIdx % 2 === 1 ? Math.PI / ringSpec.count : 0;
+        this.lobbySwords.push({
+          sprite,
+          ring: ringIdx,
+          baseAngle: (i / ringSpec.count) * Math.PI * 2 + stagger,
+          radius: ringSpec.radius,
+        });
+      }
+    });
   }
 
   private stepLobbyShowcase(dt: number): void {
-    this.lobbyPhase += dt * 1.15;
+    this.lobbyPhase += dt * 0.95;
     if (this.lobbyAura) {
       this.lobbyAura.rotation += dt * 0.35;
     }
@@ -373,13 +365,13 @@ export class BattleScene extends Phaser.Scene {
       this.lobbyBody.y = Math.sin(this.lobbyPhase * 1.5) * 4;
     }
     for (const s of this.lobbySwords) {
-      const dir = s.ring === 0 ? 1 : -1;
-      const spd = s.ring === 0 ? 1.1 : 0.72;
-      const angle = s.baseAngle + this.lobbyPhase * dir * spd;
+      const spd = s.ring === 0 ? 1.05 : s.ring === 1 ? 0.85 : 0.68;
+      const angle = s.baseAngle + this.lobbyPhase * spd;
       const x = Math.cos(angle) * s.radius;
       const y = Math.sin(angle) * s.radius + Math.sin(this.lobbyPhase * 1.5) * 3;
       s.sprite.setPosition(x, y);
-      s.sprite.rotation = angle + (dir === 1 ? Math.PI : 0);
+      // Radially outward blooming chrysanthemum petals!
+      s.sprite.rotation = angle + Math.PI / 2;
     }
   }
 
@@ -447,8 +439,8 @@ export class BattleScene extends Phaser.Scene {
       this.spawnAICultivator(name, 0, false);
     }
 
-    // Initial field of wild floating swords
-    for (let i = 0; i < 150; i++) {
+    // Abundant field of wild floating swords for instant pickup gratification
+    for (let i = 0; i < 210; i++) {
       this.spawnRandomGroundSword();
     }
 
@@ -510,7 +502,7 @@ export class BattleScene extends Phaser.Scene {
     homingTargetId: string | null = null,
     burstVel?: { vx: number; vy: number }
   ): GroundSword | null {
-    if (this.groundSwords.length >= 250 && !fromKill) return null;
+    if (this.groundSwords.length >= 320 && !fromKill) return null;
 
     let sx = x;
     let sy = y;
@@ -744,11 +736,11 @@ export class BattleScene extends Phaser.Scene {
 
     // 8. Respawn ambient wild swords steadily
     this.spawnLootTimer += dt;
-    if (this.spawnLootTimer >= 0.65) {
+    if (this.spawnLootTimer >= 0.5) {
       this.spawnLootTimer = 0;
-      const desired = this.mode === 'survival' ? Math.max(60, Math.floor((this.safeZoneRadius / this.mapRadius) * 155)) : 160;
+      const desired = this.mode === 'survival' ? Math.max(85, Math.floor((this.safeZoneRadius / this.mapRadius) * 220)) : 220;
       if (this.groundSwords.length < desired) {
-        for (let k = 0; k < 3; k++) this.spawnRandomGroundSword();
+        for (let k = 0; k < 4; k++) this.spawnRandomGroundSword();
       }
     }
 

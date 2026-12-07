@@ -354,161 +354,294 @@ export class TextureBakery {
   }
 
   /**
-   * Crisp ink-outlined, vividly glowing Guofeng swords that POP cleanly over sunlit emerald grass!
+   * 7-Tier Progressive Guofeng Sword Bakery:
+   * Tier 0 (凡品): Short simple plain iron sword, pale muted gray, flat bar guard, no aura
+   * Tier 1 (灵品): Sleek jade willow-leaf blade, twin-prong guard, subtle emerald tint
+   * Tier 2 (玄品): Faceted diamond blue blade, upturned crescent guard, blue shimmer
+   * Tier 3 (地品): Broad notched violet blade, swept eagle-wing guard, gem & twin tassels
+   * Tier 4 (天品): Double-barbed solar broadblade, horned gold sun-wings, fiery glow
+   * Tier 5 (仙品): Twin-fanged phoenix celestial blade, crimson-gold wings & spirit halo
+   * Tier 6 (神品): Imperial Xuanyuan divine sword with floating golden sun-wheel halo & dragon wings!
    */
   private static bakeSwords(scene: Phaser.Scene): void {
     for (const q of QUALITIES) {
       for (const el of SWORD_TYPE_LIST) {
         const key = getSwordTextureKey(q.tier, el.id);
-        this.createCanvas(scene, key, 52, 112, (ctx, w, h) => {
+        this.createCanvas(scene, key, 68, 124, (ctx, w, h) => {
           const cx = w / 2;
-          const cy = h / 2;
+          const cy = h / 2 + 4;
           ctx.save();
           ctx.translate(cx, cy);
 
-          // Luminous aura halo for higher tiers
-          if (q.tier >= 1) {
-            const auraGrad = ctx.createRadialGradient(0, -10, 2, 0, -10, 19 + q.tier * 2.2);
-            auraGrad.addColorStop(0, q.glowHex + (q.tier >= 4 ? 'cc' : '77'));
+          const tier = q.tier;
+          const isHeavy = el.id === 'heavy';
+          const tipY = [-36, -42, -46, -50, -53, -56, -59][tier];
+          const guardY = [15, 16, 17, 18, 18, 19, 19][tier];
+          const baseHalfW = [4.0, 4.9, 5.7, 6.6, 7.5, 8.2, 9.0][tier];
+          const halfW = isHeavy ? baseHalfW * 1.28 : el.id === 'vampire' ? baseHalfW * 1.1 : baseHalfW;
+
+          // 1. Progressive aura halo (none for tier 0; rich blazing aura for tiers 3-6)
+          if (tier >= 2) {
+            const auraRx = 10 + tier * 2.8;
+            const auraRy = 32 + tier * 4.5;
+            const auraGrad = ctx.createRadialGradient(0, -12, 2, 0, -12, auraRy);
+            auraGrad.addColorStop(0, q.glowHex + (tier >= 5 ? 'dd' : tier >= 3 ? 'aa' : '66'));
+            auraGrad.addColorStop(0.55, q.glowHex + (tier >= 4 ? '55' : '22'));
             auraGrad.addColorStop(1, q.glowHex + '00');
             ctx.fillStyle = auraGrad;
             ctx.beginPath();
-            ctx.ellipse(0, -8, 13 + q.tier * 1.4, 38 + q.tier * 1.8, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, -12, auraRx, auraRy, 0, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          // Flowing silk tassel at pommel (剑穗)
-          ctx.strokeStyle = q.tier === 0 ? '#d94c4c' : el.id === 'standard' ? q.colorHex : el.accentHex;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(0, 38);
-          ctx.quadraticCurveTo(-5, 45, -2, 51);
-          ctx.moveTo(0, 38);
-          ctx.quadraticCurveTo(5, 44, 3, 49);
-          ctx.stroke();
-
-          const isHeavy = el.id === 'heavy';
-          const halfW = isHeavy ? 8.6 : el.id === 'vampire' ? 6.6 : 5.8;
-          const tipY = -48;
-          const guardY = 18;
-
-          const traceFullBlade = () => {
+          // 2. Floating sacred halo ring behind crossguard for Immortal (5) & Divine (6)
+          if (tier >= 5) {
+            ctx.save();
+            ctx.strokeStyle = tier === 6 ? '#ffe47a' : '#ff8aa3';
+            ctx.lineWidth = tier === 6 ? 2.6 : 2.0;
+            ctx.globalAlpha = 0.9;
             ctx.beginPath();
-            ctx.moveTo(0, tipY);
-            if (el.id === 'fire') {
-              ctx.bezierCurveTo(halfW + 1.5, -32, halfW - 1.5, -18, halfW + 1.6, -4);
-              ctx.bezierCurveTo(halfW - 1, 6, halfW + 1, 12, halfW * 0.85, guardY);
-              ctx.lineTo(-halfW * 0.85, guardY);
-              ctx.bezierCurveTo(-halfW - 1, 12, -halfW + 1, 6, -halfW - 1.6, -4);
-              ctx.bezierCurveTo(-halfW + 1.5, -18, -halfW - 1.5, -32, 0, tipY);
-            } else if (el.id === 'thunder') {
-              ctx.lineTo(halfW + 1.4, -31);
-              ctx.lineTo(halfW - 1.2, -23);
-              ctx.lineTo(halfW + 1.8, -10);
-              ctx.lineTo(halfW - 1.0, 1);
-              ctx.lineTo(halfW * 0.92, guardY);
-              ctx.lineTo(-halfW * 0.92, guardY);
-              ctx.lineTo(-halfW + 1.0, 1);
-              ctx.lineTo(-halfW - 1.8, -10);
-              ctx.lineTo(-halfW + 1.2, -23);
-              ctx.lineTo(-halfW - 1.4, -31);
-            } else if (el.id === 'vampire') {
-              ctx.quadraticCurveTo(halfW + 2.2, -26, halfW * 0.72, -2);
-              ctx.lineTo(halfW + 1.5, 9);
-              ctx.lineTo(halfW * 0.8, guardY);
-              ctx.lineTo(-halfW * 0.8, guardY);
-              ctx.lineTo(-halfW - 1.5, 9);
-              ctx.lineTo(-halfW * 0.72, -2);
-              ctx.quadraticCurveTo(-halfW - 2.2, -26, 0, tipY);
-            } else if (isHeavy) {
-              ctx.lineTo(halfW * 0.92, -36);
-              ctx.lineTo(halfW, guardY);
-              ctx.lineTo(-halfW, guardY);
-              ctx.lineTo(-halfW * 0.92, -36);
-            } else {
-              ctx.lineTo(halfW * 0.78, -33);
-              ctx.lineTo(halfW, 4);
-              ctx.lineTo(halfW * 0.84, guardY);
-              ctx.lineTo(-halfW * 0.84, guardY);
-              ctx.lineTo(-halfW, 4);
-              ctx.lineTo(-halfW * 0.78, -33);
+            ctx.arc(0, guardY - 4, tier === 6 ? 19 : 15, 0, Math.PI * 2);
+            ctx.stroke();
+            if (tier === 6) {
+              ctx.setLineDash([4, 4]);
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.arc(0, guardY - 4, 24, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
             }
-            ctx.closePath();
-          };
+            ctx.restore();
+          }
 
-          // Crisp dark ink outline so blades pop vividly on green grass!
-          traceFullBlade();
-          ctx.lineJoin = 'round';
-          ctx.strokeStyle = '#14261d';
-          ctx.lineWidth = 3.6;
-          ctx.stroke();
-
-          // Bright metallic blade fill
-          const bladeGrad = ctx.createLinearGradient(-halfW, tipY, halfW, guardY);
-          bladeGrad.addColorStop(0, '#ffffff');
-          bladeGrad.addColorStop(0.32, q.coreHex);
-          bladeGrad.addColorStop(0.75, q.colorHex);
-          bladeGrad.addColorStop(1, el.id === 'standard' ? q.glowHex : el.accentHex);
-          ctx.fillStyle = bladeGrad;
-          ctx.fill();
-
-          // Center specular fuller ridge
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = isHeavy ? 2.1 : 1.5;
-          ctx.beginPath();
-          ctx.moveTo(0, tipY + 4);
-          ctx.lineTo(0, guardY - 2);
-          ctx.stroke();
-
-          // Elemental rune accent
-          if (el.id !== 'standard') {
-            ctx.strokeStyle = el.accentHex;
-            ctx.lineWidth = 1.8;
+          // 3. Flowing silk tassel (none on tier 0, simple on tier 1-2, twin ribbons on tier 3+)
+          if (tier >= 1) {
+            ctx.strokeStyle = el.id === 'standard' ? q.colorHex : el.accentHex;
+            ctx.lineWidth = tier >= 4 ? 2.6 : 1.9;
+            ctx.lineCap = 'round';
             ctx.beginPath();
-            for (let y = -28; y <= 8; y += 12) {
-              ctx.moveTo(-2.6, y);
-              ctx.lineTo(0, y - 3);
-              ctx.lineTo(2.6, y);
+            ctx.moveTo(0, guardY + 18);
+            ctx.quadraticCurveTo(-4 - tier * 0.7, guardY + 25, -2 - tier * 0.5, guardY + 31 + tier);
+            if (tier >= 3) {
+              ctx.moveTo(0, guardY + 18);
+              ctx.quadraticCurveTo(4 + tier * 0.7, guardY + 24, 2 + tier * 0.5, guardY + 30 + tier);
             }
             ctx.stroke();
           }
 
-          // Ornate cloud-scroll crossguard with ink border
-          const guardW = isHeavy ? 15.5 : 13;
+          // 4. Distinct Blade Silhouette by Quality Tier + Elemental Signature
+          const traceFullBlade = () => {
+            ctx.beginPath();
+            ctx.moveTo(0, tipY);
+            if (el.id === 'fire') {
+              ctx.bezierCurveTo(halfW + 1.8, tipY * 0.65, halfW - 1.8, tipY * 0.3, halfW + 2.0, -2);
+              ctx.bezierCurveTo(halfW - 1, 7, halfW + 1.4, 13, halfW * 0.9, guardY);
+              ctx.lineTo(-halfW * 0.9, guardY);
+              ctx.bezierCurveTo(-halfW - 1.4, 13, -halfW + 1, 7, -halfW - 2.0, -2);
+              ctx.bezierCurveTo(-halfW + 1.8, tipY * 0.3, -halfW - 1.8, tipY * 0.65, 0, tipY);
+            } else if (el.id === 'thunder') {
+              ctx.lineTo(halfW + 1.8, tipY * 0.65);
+              ctx.lineTo(halfW - 1.4, tipY * 0.45);
+              ctx.lineTo(halfW + 2.2, tipY * 0.2);
+              ctx.lineTo(halfW - 1.2, 2);
+              ctx.lineTo(halfW * 0.94, guardY);
+              ctx.lineTo(-halfW * 0.94, guardY);
+              ctx.lineTo(-halfW + 1.2, 2);
+              ctx.lineTo(-halfW - 2.2, tipY * 0.2);
+              ctx.lineTo(-halfW + 1.4, tipY * 0.45);
+              ctx.lineTo(-halfW - 1.8, tipY * 0.65);
+            } else if (el.id === 'vampire') {
+              ctx.quadraticCurveTo(halfW + 2.6, tipY * 0.52, halfW * 0.7, -3);
+              ctx.lineTo(halfW + 2.4, 8);
+              ctx.lineTo(halfW * 0.82, guardY);
+              ctx.lineTo(-halfW * 0.82, guardY);
+              ctx.lineTo(-halfW - 2.4, 8);
+              ctx.lineTo(-halfW * 0.7, -3);
+              ctx.quadraticCurveTo(-halfW - 2.6, tipY * 0.52, 0, tipY);
+            } else if (isHeavy) {
+              ctx.lineTo(halfW, tipY + 12);
+              ctx.lineTo(halfW * 1.05, guardY);
+              ctx.lineTo(-halfW * 1.05, guardY);
+              ctx.lineTo(-halfW, tipY + 12);
+            } else if (tier === 0) {
+              // Humble thin straight iron short-sword
+              ctx.lineTo(halfW, tipY + 9);
+              ctx.lineTo(halfW * 0.92, guardY);
+              ctx.lineTo(-halfW * 0.92, guardY);
+              ctx.lineTo(-halfW, tipY + 9);
+            } else if (tier === 1) {
+              // Graceful willow-leaf jade blade
+              ctx.quadraticCurveTo(halfW * 1.2, tipY * 0.45, halfW * 0.82, guardY);
+              ctx.lineTo(-halfW * 0.82, guardY);
+              ctx.quadraticCurveTo(-halfW * 1.2, tipY * 0.45, 0, tipY);
+            } else if (tier === 2) {
+              // Sharp diamond-angled steel-blue blade
+              ctx.lineTo(halfW * 1.12, tipY * 0.55);
+              ctx.lineTo(halfW * 0.86, guardY);
+              ctx.lineTo(-halfW * 0.86, guardY);
+              ctx.lineTo(-halfW * 1.12, tipY * 0.55);
+            } else if (tier === 3) {
+              // Notched ceremonial violet broadblade
+              ctx.lineTo(halfW * 0.92, tipY + 14);
+              ctx.lineTo(halfW * 1.18, -8);
+              ctx.lineTo(halfW * 0.82, 2);
+              ctx.lineTo(halfW * 0.95, guardY);
+              ctx.lineTo(-halfW * 0.95, guardY);
+              ctx.lineTo(-halfW * 0.82, 2);
+              ctx.lineTo(-halfW * 1.18, -8);
+              ctx.lineTo(-halfW * 0.92, tipY + 14);
+            } else if (tier === 4) {
+              // Twin-barbed solar flame broadblade
+              ctx.lineTo(halfW * 1.0, tipY + 15);
+              ctx.lineTo(halfW * 1.32, -16);
+              ctx.lineTo(halfW * 0.88, -6);
+              ctx.lineTo(halfW * 1.18, 6);
+              ctx.lineTo(halfW * 0.95, guardY);
+              ctx.lineTo(-halfW * 0.95, guardY);
+              ctx.lineTo(-halfW * 1.18, 6);
+              ctx.lineTo(-halfW * 0.88, -6);
+              ctx.lineTo(-halfW * 1.32, -16);
+              ctx.lineTo(-halfW * 1.0, tipY + 15);
+            } else {
+              // Immortal (5) & Divine (6): Majestic wide barbed emperor/phoenix sword!
+              ctx.lineTo(halfW * 0.95, tipY + 14);
+              ctx.lineTo(halfW * 1.35, -22);
+              ctx.lineTo(halfW * 0.92, -10);
+              ctx.lineTo(halfW * 1.42, 4);
+              ctx.lineTo(halfW * 1.0, guardY);
+              ctx.lineTo(-halfW * 1.0, guardY);
+              ctx.lineTo(-halfW * 1.42, 4);
+              ctx.lineTo(-halfW * 0.92, -10);
+              ctx.lineTo(-halfW * 1.35, -22);
+              ctx.lineTo(-halfW * 0.95, tipY + 14);
+            }
+            ctx.closePath();
+          };
+
+          // Crisp dark ink outline so every sword pops on emerald grass
+          traceFullBlade();
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#14261d';
+          ctx.lineWidth = tier === 0 ? 2.8 : 3.6;
+          ctx.stroke();
+
+          // Blade metallic fill gradient (muted steel for tier 0 -> vivid radiant jewels for high tiers)
+          const bladeGrad = ctx.createLinearGradient(-halfW, tipY, halfW, guardY);
+          if (tier === 0) {
+            bladeGrad.addColorStop(0, '#eef3f5');
+            bladeGrad.addColorStop(0.55, '#c7d2d9');
+            bladeGrad.addColorStop(1, '#8fa0ab');
+          } else {
+            bladeGrad.addColorStop(0, '#ffffff');
+            bladeGrad.addColorStop(0.28, q.coreHex);
+            bladeGrad.addColorStop(0.72, q.colorHex);
+            bladeGrad.addColorStop(1, el.id === 'standard' ? q.glowHex : el.accentHex);
+          }
+          ctx.fillStyle = bladeGrad;
+          ctx.fill();
+
+          // Center specular ridge & carved runes on higher tiers
+          ctx.strokeStyle = tier === 0 ? 'rgba(255,255,255,0.65)' : '#ffffff';
+          ctx.lineWidth = tier >= 5 ? 2.4 : tier >= 3 ? 1.8 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(0, tipY + 5);
+          ctx.lineTo(0, guardY - 2);
+          ctx.stroke();
+
+          if (tier >= 3 || el.id !== 'standard') {
+            ctx.strokeStyle = el.id === 'standard' ? '#fff7d6' : el.accentHex;
+            ctx.lineWidth = 1.7;
+            ctx.beginPath();
+            for (let y = tipY + 18; y <= guardY - 8; y += 11) {
+              ctx.moveTo(-halfW * 0.42, y);
+              ctx.lineTo(0, y - 3.5);
+              ctx.lineTo(halfW * 0.42, y);
+            }
+            ctx.stroke();
+          }
+
+          // 5. Tier-Progressive Crossguard (Plain bar -> Crescent -> Eagle Wing -> Phoenix/Dragon Wings!)
+          const guardW = [9, 11.5, 14, 17.5, 20.5, 24, 27][tier] * (isHeavy ? 1.1 : 1);
           const guardGrad = ctx.createLinearGradient(-guardW, guardY, guardW, guardY);
-          guardGrad.addColorStop(0, q.tier >= 3 ? '#ffd977' : '#d8b464');
-          guardGrad.addColorStop(0.5, '#fff6d1');
-          guardGrad.addColorStop(1, '#9c6b1c');
+          if (tier === 0) {
+            guardGrad.addColorStop(0, '#788891');
+            guardGrad.addColorStop(0.5, '#b6c4cc');
+            guardGrad.addColorStop(1, '#586770');
+          } else if (tier <= 2) {
+            guardGrad.addColorStop(0, '#c29948');
+            guardGrad.addColorStop(0.5, '#fff0ba');
+            guardGrad.addColorStop(1, '#8c621d');
+          } else {
+            guardGrad.addColorStop(0, '#ffdc70');
+            guardGrad.addColorStop(0.5, '#fffbe0');
+            guardGrad.addColorStop(1, '#c97b12');
+          }
+
           ctx.fillStyle = guardGrad;
-          ctx.strokeStyle = '#1b281f';
+          ctx.strokeStyle = '#18241d';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(-guardW, guardY + 1);
-          ctx.quadraticCurveTo(-guardW * 0.55, guardY - 6, 0, guardY - 2);
-          ctx.quadraticCurveTo(guardW * 0.55, guardY - 6, guardW, guardY + 1);
-          ctx.quadraticCurveTo(guardW * 0.65, guardY + 6, 0, guardY + 4);
-          ctx.quadraticCurveTo(-guardW * 0.65, guardY + 6, -guardW, guardY + 1);
-          ctx.closePath();
+          if (tier === 0) {
+            // Simple rectangular iron crossbar
+            ctx.roundRect(-guardW, guardY - 2, guardW * 2, 5, 2);
+          } else if (tier === 1) {
+            // Subtle twin-leaf guard
+            ctx.moveTo(-guardW, guardY + 1);
+            ctx.quadraticCurveTo(0, guardY - 5, guardW, guardY + 1);
+            ctx.quadraticCurveTo(0, guardY + 5, -guardW, guardY + 1);
+            ctx.closePath();
+          } else if (tier === 2) {
+            // Upturned crescent moon guard
+            ctx.moveTo(-guardW, guardY - 4);
+            ctx.quadraticCurveTo(0, guardY + 7, guardW, guardY - 4);
+            ctx.quadraticCurveTo(0, guardY + 1, -guardW, guardY - 4);
+            ctx.closePath();
+          } else if (tier <= 4) {
+            // Swept eagle / sun-wing crossguard
+            ctx.moveTo(-guardW, guardY - 7);
+            ctx.quadraticCurveTo(-guardW * 0.45, guardY - 2, 0, guardY - 5);
+            ctx.quadraticCurveTo(guardW * 0.45, guardY - 2, guardW, guardY - 7);
+            ctx.lineTo(guardW * 0.72, guardY + 4);
+            ctx.quadraticCurveTo(0, guardY + 7, -guardW * 0.72, guardY + 4);
+            ctx.closePath();
+          } else {
+            // Majestic multi-feathered Phoenix / Imperial Dragon Wings!
+            ctx.moveTo(-guardW, guardY - 12);
+            ctx.quadraticCurveTo(-guardW * 0.55, guardY - 2, 0, guardY - 7);
+            ctx.quadraticCurveTo(guardW * 0.55, guardY - 2, guardW, guardY - 12);
+            ctx.lineTo(guardW * 0.85, guardY - 1);
+            ctx.lineTo(guardW * 0.96, guardY + 5);
+            ctx.quadraticCurveTo(0, guardY + 9, -guardW * 0.96, guardY + 5);
+            ctx.lineTo(-guardW * 0.85, guardY - 1);
+            ctx.closePath();
+          }
           ctx.fill();
           ctx.stroke();
 
-          // Center spirit jewel
-          ctx.fillStyle = el.id === 'standard' ? q.colorHex : el.accentHex;
-          ctx.beginPath();
-          ctx.arc(0, guardY + 1, 2.8, 0, Math.PI * 2);
-          ctx.fill();
+          // Center jewel on tier 2+
+          if (tier >= 2) {
+            ctx.fillStyle = el.id === 'standard' ? q.colorHex : el.accentHex;
+            ctx.beginPath();
+            ctx.arc(0, guardY + 1, tier >= 5 ? 4.0 : 3.0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(-1, guardY, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
 
-          // Wrapped hilt
-          ctx.fillStyle = '#24342d';
+          // 6. Hilt & Pommel
+          const hiltLen = tier === 0 ? 10 : 12 + Math.floor(tier * 0.7);
+          ctx.fillStyle = tier === 0 ? '#3a464d' : '#21362c';
           ctx.strokeStyle = '#14211a';
           ctx.lineWidth = 1.5;
-          ctx.fillRect(-2.8, guardY + 4, 5.6, 13);
-          ctx.strokeRect(-2.8, guardY + 4, 5.6, 13);
+          ctx.fillRect(-2.6, guardY + 4, 5.2, hiltLen);
+          ctx.strokeRect(-2.6, guardY + 4, 5.2, hiltLen);
 
-          // Pommel
-          ctx.fillStyle = q.tier >= 3 ? '#ffd859' : '#e0b85c';
+          ctx.fillStyle = tier === 0 ? '#9aa9b3' : tier >= 4 ? '#ffd84d' : '#ddb458';
           ctx.beginPath();
-          ctx.arc(0, guardY + 19, 3.8, 0, Math.PI * 2);
+          ctx.arc(0, guardY + 5 + hiltLen, tier >= 5 ? 4.4 : 3.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 

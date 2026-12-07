@@ -105,14 +105,27 @@ export function renderSwordMiniatureSvg(quality: QualityTier, element: SwordElem
   const q = getQuality(quality);
   const el = SWORD_TYPES[element];
   const accent = element === 'standard' ? q.colorHex : el.accentHex;
-  const bladeWidth = element === 'heavy' ? 6.5 : 4.4;
-  return `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
-    <g transform="translate(20 20) rotate(38)">
-      <polygon points="0,-16 ${bladeWidth},-6 ${bladeWidth * 0.78},7 -${bladeWidth * 0.78},7 -${bladeWidth},-6" fill="${q.colorHex}" stroke="${q.coreHex}" stroke-width="0.9"/>
+  const scale = [0.76, 0.84, 0.92, 1.0, 1.08, 1.14, 1.2][quality];
+  const bw = (element === 'heavy' ? 5.6 : 3.2 + quality * 0.35);
+  const guardPath =
+    quality === 0
+      ? `<rect x="-6.5" y="6.5" width="13" height="2.6" rx="1" fill="#a2b3bd"/>`
+      : quality <= 2
+        ? `<path d="M-8.5,6 Q0,10 8.5,6 L6.8,9 Q0,11 -6.8,9 Z" fill="${accent}"/>`
+        : `<path d="M-12,3 Q-5,7 0,5 Q5,7 12,3 L9.5,9.5 Q0,11.5 -9.5,9.5 Z" fill="#ffd970"/>`;
+  const halo =
+    quality >= 5
+      ? `<circle cx="0" cy="6" r="${quality === 6 ? 11.5 : 9.2}" stroke="${quality === 6 ? '#ffe278' : '#ff7a98'}" stroke-width="1.3" opacity="0.85"/>`
+      : '';
+
+  return `<svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
+    <g transform="translate(22 22) rotate(36) scale(${scale})">
+      ${halo}
+      <polygon points="0,-16 ${bw},-5 ${bw * 0.82},7 -${bw * 0.82},7 -${bw},-5" fill="${q.colorHex}" stroke="${q.coreHex}" stroke-width="0.9"/>
       <line x1="0" y1="-14" x2="0" y2="6" stroke="#ffffff" stroke-width="1.2" opacity="0.9"/>
-      <path d="M-9,7 Q0,3.5 9,7 L7,10 Q0,8 -7,10 Z" fill="${accent}"/>
-      <rect x="-1.8" y="9.5" width="3.6" height="6.2" rx="1" fill="#182a38" stroke="${accent}" stroke-width="0.8"/>
-      <circle cx="0" cy="17.2" r="2.1" fill="${q.colorHex}"/>
+      ${guardPath}
+      <rect x="-1.6" y="9" width="3.2" height="5.8" rx="1" fill="#182a38" stroke="${accent}" stroke-width="0.8"/>
+      <circle cx="0" cy="16.2" r="2.0" fill="${q.colorHex}"/>
     </g>
   </svg>`;
 }

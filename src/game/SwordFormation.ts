@@ -10,12 +10,12 @@ export interface RingSpec {
 }
 
 export const FORMATION_RINGS: readonly RingSpec[] = [
-  { baseRadius: 56, capacity: 10, dir: 1, speedMult: 1.12 },
-  { baseRadius: 84, capacity: 18, dir: -1, speedMult: 0.98 },
-  { baseRadius: 114, capacity: 26, dir: 1, speedMult: 0.9 },
-  { baseRadius: 146, capacity: 34, dir: -1, speedMult: 0.84 },
-  { baseRadius: 180, capacity: 42, dir: 1, speedMult: 0.78 },
-  { baseRadius: 216, capacity: 50, dir: -1, speedMult: 0.74 },
+  { baseRadius: 56, capacity: 16, dir: 1, speedMult: 1.15 },
+  { baseRadius: 90, capacity: 28, dir: 1, speedMult: 0.98 },
+  { baseRadius: 126, capacity: 42, dir: 1, speedMult: 0.86 },
+  { baseRadius: 164, capacity: 58, dir: 1, speedMult: 0.78 },
+  { baseRadius: 204, capacity: 76, dir: 1, speedMult: 0.72 },
+  { baseRadius: 246, capacity: 96, dir: 1, speedMult: 0.66 },
 ];
 
 export interface SwordStatModifiers {
@@ -161,9 +161,9 @@ export class SwordFormation {
    */
   public tryAutoSynthesize(mods: SwordStatModifiers): SynthesisEvent[] {
     const events: SynthesisEvent[] = [];
-    // Thresholds of total swords before tier N begins condensing into tier N+1
-    const baseThresholds = [18, 30, 46, 66, 90, 118];
-    const reduction = mods.synthesisThresholdReduction * 6;
+    // Allow lush blooming radial sword count before lower tiers auto-condense up
+    const baseThresholds = [32, 52, 76, 104, 134, 166];
+    const reduction = mods.synthesisThresholdReduction * 8;
 
     let didSynthesize = true;
     let safety = 0;
@@ -250,7 +250,9 @@ export class SwordFormation {
         const s = this.swords[cursor + i];
         s.ringIndex = ringIdx;
         s.radius = radius;
-        s.targetAngle = (i / countInRing) * Math.PI * 2;
+        // Stagger odd rings by half a petal for lush chrysanthemum layering
+        const stagger = ringIdx % 2 === 1 ? Math.PI / Math.max(1, countInRing) : 0;
+        s.targetAngle = (i / countInRing) * Math.PI * 2 + stagger;
       }
       cursor += countInRing;
       ringIdx++;

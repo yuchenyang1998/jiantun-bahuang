@@ -520,7 +520,7 @@ export class CultivatorEntity implements CombatantView {
     this.hpBarFill.setPosition(this.x - barW / 2, this.y - 29);
     this.hpBarFill.width = barW * hpRatio;
 
-    // Sync & position orbiting sword sprites
+    // Sync & position orbiting sword sprites in a radial blooming chrysanthemum formation!
     this.syncSwordSprites();
     for (let i = 0; i < this.formation.swords.length; i++) {
       const s = this.formation.swords[i];
@@ -529,12 +529,11 @@ export class CultivatorEntity implements CombatantView {
       const sx = this.x + Math.cos(s.angle) * s.radius;
       const sy = this.y + Math.sin(s.angle) * s.radius;
       sprite.setPosition(sx, sy);
-      // Point sword tangentially along its orbit spin direction (dramatic slicing blade ring!)
-      const dir = s.ringIndex % 2 === 0 ? 1 : -1;
-      sprite.rotation = s.angle + (dir === 1 ? Math.PI : 0);
+      // Point sword tip radially outward like blooming chrysanthemum petals!
+      sprite.rotation = s.angle + Math.PI / 2;
 
       const qCfg = getQuality(s.quality);
-      const stackBoost = s.stack > 1 ? Math.min(1.45, 1 + Math.log2(s.stack) * 0.14) : 1;
+      const stackBoost = s.stack > 1 ? Math.min(1.42, 1 + Math.log2(s.stack) * 0.12) : 1;
       sprite.setScale(0.46 * qCfg.scale * stackBoost);
 
       if (s.hitFlash > 0) {

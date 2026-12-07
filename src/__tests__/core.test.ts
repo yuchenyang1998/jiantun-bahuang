@@ -48,18 +48,18 @@ function makeCombatant(id: string, x: number, y: number, overrides: Partial<Comb
 describe('SwordFormation', () => {
   it('arranges swords into multiple concentric rings as count grows', () => {
     const f = new SwordFormation();
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 22; i++) {
       f.addSword(0, 'standard', defaultMods);
     }
     const ringIndices = new Set(f.swords.map((s) => s.ringIndex));
     expect(ringIndices.size).toBeGreaterThanOrEqual(2);
-    expect(f.outerRadius).toBeGreaterThan(80);
+    expect(f.outerRadius).toBeGreaterThan(90);
   });
 
   it('auto-synthesizes 4 lower-tier swords into higher-tier once density threshold is met', () => {
     const f = new SwordFormation();
     let synthesizedCount = 0;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 38; i++) {
       const res = f.addSword(0, 'standard', defaultMods);
       synthesizedCount += res.synthesized.length;
     }

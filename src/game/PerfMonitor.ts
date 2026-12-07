@@ -57,9 +57,9 @@ export class PerfMonitor {
   }
 
   public getMaxVisualSwords(isPlayer: boolean): number {
-    if (this.resolved === 'high') return isPlayer ? 145 : 75;
-    if (this.resolved === 'medium') return isPlayer ? 95 : 52;
-    return isPlayer ? 64 : 36;
+    if (this.resolved === 'high') return isPlayer ? 190 : 95;
+    if (this.resolved === 'medium') return isPlayer ? 130 : 68;
+    return isPlayer ? 85 : 46;
   }
 
   public getParticleScale(): number {
