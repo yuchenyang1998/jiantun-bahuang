@@ -141,6 +141,7 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
           x: midX,
           y: midY,
           color: 0xffe49e,
+          element: a.isPlayer ? sa.sword.element : sb.sword.element,
           involvesPlayer,
         });
 

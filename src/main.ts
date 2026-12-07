@@ -31,6 +31,14 @@ function bootstrap(): void {
   new Phaser.Game(config);
   new UIManager(uiRoot);
 
+  // Unlock Web Audio & start serene Guofeng lobby BGM on first user interaction
+  soundEngine.setBgm('lobby');
+  const unlockOnce = () => {
+    soundEngine.unlock();
+  };
+  document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+  document.addEventListener('keydown', unlockOnce, { once: true });
+
   // Auto-pause and mute when switching apps or locking mobile screen
   const handleVisibility = () => {
     const hidden = document.hidden;

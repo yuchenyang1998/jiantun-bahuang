@@ -1,4 +1,4 @@
-import { soundEngine } from '../audio/SoundEngine';
+import { soundEngine, type VoiceId } from '../audio/SoundEngine';
 import { CHARACTERS, getCharacterById } from '../config/characters';
 import { ACHIEVEMENTS, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
@@ -628,8 +628,16 @@ export class UIManager {
         </div>
 
         <div class="setting-row">
-          <span>国风音效</span>
+          <span>武林背景配乐 (BGM)</span>
+          <button class="toggle-chip ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music">${s.musicEnabled ? '开启' : '静音'}</button>
+        </div>
+        <div class="setting-row">
+          <span>刀剑战斗音效</span>
           <button class="toggle-chip ${s.soundEnabled ? 'on' : ''}" data-action="toggle-sound">${s.soundEnabled ? '开启' : '静音'}</button>
+        </div>
+        <div class="setting-row">
+          <span>国风中文配音</span>
+          <button class="toggle-chip ${s.voiceEnabled ? 'on' : ''}" data-action="toggle-voice">${s.voiceEnabled ? '开启' : '静音'}</button>
         </div>
         <div class="setting-row">
           <span>触觉震动反馈</span>
@@ -762,6 +770,7 @@ export class UIManager {
             if (el.dataset.id) {
               saveManager.selectCharacter(el.dataset.id);
               gameBridge.emit('previewCharacter', el.dataset.id);
+              soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
             }
             this.render();
             break;
@@ -770,6 +779,7 @@ export class UIManager {
             if (ch && saveManager.unlockCharacter(ch.id, ch.cost)) {
               soundEngine.playBreakthrough();
               gameBridge.emit('previewCharacter', ch.id);
+              soundEngine.playVoice(`char_${ch.id}` as VoiceId, 4, 0);
               this.render();
             }
             break;
@@ -808,9 +818,26 @@ export class UIManager {
               gameBridge.emit('selectTalent', el.dataset.id);
             }
             break;
+          case 'toggle-music': {
+            const s = saveManager.get().settings;
+            saveManager.updateSettings({ musicEnabled: !s.musicEnabled });
+            soundEngine.syncMixerGains();
+            soundEngine.playUiClick();
+            this.render();
+            break;
+          }
           case 'toggle-sound': {
             const s = saveManager.get().settings;
             saveManager.updateSettings({ soundEnabled: !s.soundEnabled });
+            soundEngine.syncMixerGains();
+            soundEngine.playUiClick();
+            this.render();
+            break;
+          }
+          case 'toggle-voice': {
+            const s = saveManager.get().settings;
+            saveManager.updateSettings({ voiceEnabled: !s.voiceEnabled });
+            soundEngine.syncMixerGains();
             soundEngine.playUiClick();
             this.render();
             break;

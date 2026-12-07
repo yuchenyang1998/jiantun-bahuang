@@ -417,6 +417,8 @@ export class BattleScene extends Phaser.Scene {
 
   public startMatch(payload: StartMatchPayload): void {
     soundEngine.unlock();
+    soundEngine.setBgm('battle');
+    soundEngine.playVoice(payload.mode === 'survival' ? 'start_survival' : 'start_endless', 4, 0);
     this.clearLobbyShowcase();
     this.clearWorld();
 
@@ -610,6 +612,7 @@ export class BattleScene extends Phaser.Scene {
     this.waitingForTalent = false;
     this.joystick?.setEnabled(false);
     this.clearWorld();
+    soundEngine.setBgm('lobby');
     this.setupLobbyShowcase(saveManager.get().selectedCharacterId);
   }
 
@@ -634,6 +637,8 @@ export class BattleScene extends Phaser.Scene {
     const vec = this.joystick?.getVector() ?? { x: 0, y: 0 };
     if (this.player.triggerDash(vec.x, vec.y)) {
       soundEngine.playDash();
+      const isFemale = this.player.character?.id === 'su_hanyue';
+      soundEngine.playVoice(isFemale ? 'skill_dash_f' : 'skill_dash_m', 2, 2600);
       soundEngine.vibrate(15);
       this.spawnShockwave(this.player.x, this.player.y, 0x62e8dc, 1.15);
     }
@@ -643,6 +648,8 @@ export class BattleScene extends Phaser.Scene {
     if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
     if (this.player.triggerBurst()) {
       soundEngine.playSkillBurst();
+      const isFemale = this.player.character?.id === 'su_hanyue';
+      soundEngine.playVoice(isFemale ? 'skill_burst_f' : 'skill_burst_m', 3, 1200);
       soundEngine.vibrate([22, 20, 28]);
       this.cameras.main.shake(180, 0.006);
       this.spawnShockwave(this.player.x, this.player.y, 0xffd859, 2.4);
@@ -662,7 +669,9 @@ export class BattleScene extends Phaser.Scene {
   private handlePlayerShield(): void {
     if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
     if (this.player.triggerShield()) {
-      soundEngine.playSynthesis();
+      soundEngine.playShield();
+      const isFemale = this.player.character?.id === 'su_hanyue';
+      soundEngine.playVoice(isFemale ? 'skill_shield_f' : 'skill_shield_m', 3, 1400);
       soundEngine.vibrate(20);
       this.spawnShockwave(this.player.x, this.player.y, 0x7be8ff, 1.6);
     }
@@ -816,7 +825,7 @@ export class BattleScene extends Phaser.Scene {
       if (!this.isNearCamera(ev.x, ev.y, 120)) continue;
 
       if (ev.type === 'clash') {
-        if (ev.involvesPlayer) soundEngine.playClash(1);
+        if (ev.involvesPlayer) soundEngine.playClash(1, ev.element);
         if (Math.random() <= pScale) {
           this.spawnSparkBurst(ev.x, ev.y, ev.color, Math.max(2, Math.round(4 * pScale)));
         }
@@ -880,6 +889,17 @@ export class BattleScene extends Phaser.Scene {
       killer.onKillEnemy();
       if (killer.isPlayer) {
         soundEngine.playKillDevour();
+        if (victim.isBoss) {
+          soundEngine.playVoice('kill_boss', 5, 0);
+        } else if (killer.kills >= 5) {
+          soundEngine.playVoice('kill_5', 4, 1400);
+        } else if (killer.kills >= 3) {
+          soundEngine.playVoice('kill_3', 4, 1400);
+        } else if (killer.kills === 2) {
+          soundEngine.playVoice('kill_2', 3, 1400);
+        } else {
+          soundEngine.playVoice('kill_1', 3, 1400);
+        }
         soundEngine.vibrate([25, 25, 45]);
         this.cameras.main.shake(220, 0.008);
         gameBridge.emit('toast', {
@@ -965,6 +985,9 @@ export class BattleScene extends Phaser.Scene {
               const qCfg = getQuality(highest.toTier);
               saveManager.recordDiscovery(highest.toTier, highest.element);
               soundEngine.playSynthesis();
+              if (highest.toTier >= 3) {
+                soundEngine.playVoice('synth_high', 3, 3200);
+              }
               this.spawnShockwave(collector.x, collector.y, qCfg.colorInt, 1.6);
               gameBridge.emit('toast', {
                 text: `剑意凝练 · 晋升${qCfg.name}飞剑！`,
@@ -1001,6 +1024,7 @@ export class BattleScene extends Phaser.Scene {
     if (!realm) return;
 
     soundEngine.playBreakthrough();
+    soundEngine.playVoice('breakthrough', 5, 0);
     soundEngine.vibrate([30, 30, 60]);
     this.cameras.main.shake(260, 0.009);
     this.spawnShockwave(this.player.x, this.player.y, realm.colorInt, 3.0);
@@ -1044,6 +1068,8 @@ export class BattleScene extends Phaser.Scene {
         this.safeZoneShrinking = true;
         const ratios = [0.74, 0.54, 0.36, 0.2, 0.08];
         this.targetZoneRadius = this.mapRadius * (ratios[this.zonePhase - 1] ?? 0.08);
+        soundEngine.playEventHorn();
+        soundEngine.playVoice('zone_shrink', 4, 2000);
         this.setEventBanner(
           `第 ${this.zonePhase} 重天劫缩圈`,
           '安全剑域正在收缩，请速向中心靠拢！',
@@ -1075,6 +1101,8 @@ export class BattleScene extends Phaser.Scene {
       const bossNames = ['太虚剑尊', '血煞剑皇', '九霄雷帝', '幽冥剑圣'];
       const name = bossNames[Math.floor(Math.random() * bossNames.length)];
       this.spawnAICultivator(name, scaleLv, true);
+      soundEngine.playEventHorn();
+      soundEngine.playVoice('event_boss', 4, 1500);
       this.setEventBanner(`强敌降临 · ${name}`, '击败剑尊可吞噬海量高阶仙剑！', '#ff4d6d', 7);
     }
   }
@@ -1124,6 +1152,8 @@ export class BattleScene extends Phaser.Scene {
         sprite,
         label,
       });
+      soundEngine.playEventHorn();
+      soundEngine.playVoice('event_chest', 3, 2500);
       this.setEventBanner('秘境神匣降临', '触碰开启即可爆出大量高阶飞剑！', '#ffd859', 6);
     } else if (roll < 0.8) {
       // Spawn Ancient Sword Tomb
@@ -1150,6 +1180,8 @@ export class BattleScene extends Phaser.Scene {
         sprite,
         label,
       });
+      soundEngine.playEventHorn();
+      soundEngine.playVoice('event_tomb', 3, 2500);
       this.setEventBanner('上古剑冢现世', '靠近剑冢将持续喷涌灵剑与属性神剑！', '#5ee8dc', 6);
     } else {
       // Rare Immortal/Divine sword drop
@@ -1157,6 +1189,8 @@ export class BattleScene extends Phaser.Scene {
       const el = rollSwordElement(0.65);
       this.spawnRandomGroundSword(ex, ey, tier, el, true);
       this.spawnShockwave(ex, ey, getQuality(tier).colorInt, 2.5);
+      soundEngine.playEventHorn();
+      soundEngine.playVoice('event_divine', 4, 2000);
       this.setEventBanner(
         `${getQuality(tier).name}飞剑现世！`,
         '稀有神兵已降落八荒，速去争夺！',
@@ -1191,8 +1225,8 @@ export class BattleScene extends Phaser.Scene {
           }
           this.spawnShockwave(lm.x, lm.y, 0xffd859, 2.3);
           if (c.isPlayer) {
-            soundEngine.playKillDevour();
-            gameBridge.emit('toast', { text: '开启秘境神匣 · 获得高阶飞剑！', accent: '#ffd859' });
+            soundEngine.playChestOpen();
+            gameBridge.emit('toast', { text: '开启秘境神匣 · 获得高阶神兵！', accent: '#ffd859' });
           }
           expired = true;
           break;
@@ -1541,10 +1575,13 @@ export class BattleScene extends Phaser.Scene {
       realmIndex: this.player.realmIndex,
     });
 
+    soundEngine.setBgm('lobby');
     if (victory) {
-      soundEngine.playBreakthrough();
+      soundEngine.playVictory();
+      soundEngine.playVoice('victory', 5, 0);
     } else {
-      soundEngine.playShatter();
+      soundEngine.playDefeat();
+      soundEngine.playVoice('defeat', 5, 0);
     }
 
     const summary: MatchSummary = {

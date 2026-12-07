@@ -37,7 +37,9 @@ export function createDefaultSave(): SaveData {
     highestRealmIndex: 0,
     settings: {
       soundEnabled: true,
-      volume: 0.72,
+      musicEnabled: true,
+      voiceEnabled: true,
+      volume: 0.78,
       vibration: true,
       graphics: 'auto',
       joystickMode: 'floating',

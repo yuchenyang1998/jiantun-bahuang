@@ -165,6 +165,8 @@ export interface SwordData {
 
 export interface PlayerSettings {
   soundEnabled: boolean;
+  musicEnabled: boolean;
+  voiceEnabled: boolean;
   volume: number;
   vibration: boolean;
   graphics: GraphicsQuality;
