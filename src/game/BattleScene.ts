@@ -1197,6 +1197,24 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    // Rising jade-gold spirit silhouette dissipation when an enemy falls
+    const spirit = this.add
+      .image(victim.x, victim.y - 8, victim.getBodyTextureKey())
+      .setDepth(19)
+      .setScale(victim.getBodyScale())
+      .setAlpha(0.75)
+      .setTint(victim.isBoss ? 0xff758f : 0xa8ffea);
+    this.tweens.add({
+      targets: spirit,
+      y: victim.y - 54,
+      scaleX: victim.getBodyScale() * 1.24,
+      scaleY: victim.getBodyScale() * 1.24,
+      alpha: 0,
+      duration: 340,
+      ease: 'Cubic.Out',
+      onComplete: () => spirit.destroy(),
+    });
+
     this.aiController.remove(victim.id);
     victim.destroy();
 
@@ -1261,12 +1279,20 @@ export class BattleScene extends Phaser.Scene {
 
         if (d < 34) {
           // Absorb sword into cultivator's formation!
-          const { synthesized, realmUp } = collector.addSword(loot.quality, loot.element, loot.stack);
+          const { synthesized, realmUp, newSynergies } = collector.addSword(loot.quality, loot.element, loot.stack);
           collector.swordsDevoured += loot.stack;
 
           if (collector.isPlayer) {
             saveManager.recordDiscovery(loot.quality, loot.element);
             soundEngine.playPickup(loot.quality);
+            for (const syn of newSynergies) {
+              this.spawnShockwave(collector.x, collector.y, 0xffe48c, 2.2);
+              gameBridge.emit('toast', {
+                text: `羁绊激活 · ${syn.name}`,
+                subtext: syn.desc,
+                accent: syn.color,
+              });
+            }
             if (synthesized.length > 0) {
               const highest = synthesized[synthesized.length - 1];
               const qCfg = getQuality(highest.toTier);
@@ -1588,9 +1614,11 @@ export class BattleScene extends Phaser.Scene {
       c.plazaBuffActive = this.plazaActive && Math.hypot(c.x, c.y) < 250;
 
       // Healing Springs (HP regen + sword durability repair)
+      c.inSpring = false;
       for (let s = 0; s < this.healingSprings.length; s++) {
         const sp = this.healingSprings[s];
         if (Math.hypot(c.x - sp.x, c.y - sp.y) < sp.radius) {
+          c.inSpring = true;
           const healed = c.healInSpring(dt);
           if (c.isPlayer && c.springHealVfxCd <= 0 && (healed > 0.01 || c.hp < c.maxHp)) {
             c.springHealVfxCd = 0.68;
@@ -2064,6 +2092,17 @@ export class BattleScene extends Phaser.Scene {
     const burstTotal = this.player.burstBaseCd * (this.player.character?.burstCooldownMult ?? 1);
     const shieldTotal = this.player.shieldBaseCd * this.player.guardCdMult;
 
+    const activeBuffs: HudSnapshot['activeBuffs'] = [];
+    if (this.player.windBoostTimer > 0) {
+      activeBuffs.push({ id: 'wind', label: `风 ${Math.ceil(this.player.windBoostTimer)}s`, color: '#7ef7e0' });
+    }
+    if (this.player.inSpring) {
+      activeBuffs.push({ id: 'spring', label: '灵泉回血', color: '#62f5b8' });
+    }
+    if (this.player.plazaBuffActive) {
+      activeBuffs.push({ id: 'plaza', label: '聚灵剑速', color: '#ffe066' });
+    }
+
     const snapshot: HudSnapshot = {
       mode: this.mode,
       power: this.player.formation.totalPower,
@@ -2113,6 +2152,14 @@ export class BattleScene extends Phaser.Scene {
         : null,
       topQualityTier: this.player.formation.highestTier,
       talentsCount: Object.values(this.player.talentStacks).reduce((a, b) => a + b, 0),
+      activeSynergies: this.player.activeSynergies.map((syn) => ({
+        id: syn.id,
+        name: syn.name,
+        short: syn.short,
+        color: syn.color,
+        desc: syn.desc,
+      })),
+      activeBuffs,
       minimap: {
         mapRadius: this.mapRadius,
         playerX: this.player.x,

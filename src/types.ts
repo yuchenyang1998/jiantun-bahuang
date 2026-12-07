@@ -285,6 +285,8 @@ export interface HudSnapshot {
   activeEventBanner: { title: string; subtitle: string; color: string } | null;
   topQualityTier: QualityTier;
   talentsCount: number;
+  activeSynergies: Array<{ id: string; name: string; short: string; color: string; desc: string }>;
+  activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza'; label: string; color: string }>;
   minimap: MinimapSnapshot;
 }
 

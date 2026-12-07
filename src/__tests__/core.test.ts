@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeAlias, normalizeSyncCode, timingSafeEqual, validateSaveObject } from '../../functions/api/_shared';
 import { getRealmByPower } from '../config/realms';
+import { computeActiveSynergies, sumSynergyEffects } from '../config/synergies';
 import { rollTalentChoices } from '../config/talents';
 import { resolvePairCombat, type CombatantView, type CombatStepResult } from '../game/CombatResolver';
 import { SpatialGrid } from '../game/SpatialGrid';
@@ -186,5 +187,19 @@ describe('Cloud Save Validation & Security', () => {
     expect(timingSafeEqual('abcdef', 'abcdef')).toBe(true);
     expect(timingSafeEqual('abcdef', 'abcdeg')).toBe(false);
     expect(timingSafeEqual('abc', 'abcd')).toBe(false);
+  });
+
+  it('activates elemental sword array synergies based on logical blade stacks', () => {
+    const blades = [
+      { element: 'thunder' as const, stack: 3 },
+      { element: 'thunder' as const, stack: 3 },
+      { element: 'vampire' as const, stack: 5 },
+      { element: 'fire' as const, stack: 4 },
+    ];
+    const active = computeActiveSynergies(blades);
+    expect(active.map((s) => s.id)).toEqual(['thunder_array', 'vampire_array']);
+    const agg = sumSynergyEffects(active);
+    expect(agg.orbitSpeedBonus).toBeCloseTo(0.12);
+    expect(agg.killHealPct).toBeCloseTo(0.12);
   });
 });

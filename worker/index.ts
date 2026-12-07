@@ -1,5 +1,6 @@
 import { jsonResponse, type D1Database } from '../functions/api/_shared';
 import { onRequestPost as handleAccountPost } from '../functions/api/account';
+import { onRequestGet as handleLeaderboardGet } from '../functions/api/leaderboard';
 import { onRequestGet as handleSaveGet, onRequestPost as handleSavePost } from '../functions/api/save';
 
 interface Fetcher {
@@ -28,6 +29,13 @@ export default {
     if (url.pathname === '/api/account') {
       if (request.method === 'POST') {
         return handleAccountPost({ request, env });
+      }
+      return jsonResponse({ ok: false, message: 'Method not allowed' }, 405);
+    }
+
+    if (url.pathname === '/api/leaderboard') {
+      if (request.method === 'GET') {
+        return handleLeaderboardGet({ request, env });
       }
       return jsonResponse({ ok: false, message: 'Method not allowed' }, 405);
     }

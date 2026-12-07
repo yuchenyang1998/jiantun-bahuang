@@ -1823,3 +1823,151 @@ body,
   background: rgba(214, 58, 48, 0.1);
   color: var(--vermilion);
 }
+
+/* ==================== LOBBY SUNBEAM, QI MOTES, HUD CHIPS & POLISH ==================== */
+.home-sunbeam {
+  position: absolute;
+  top: -12%;
+  right: -18%;
+  width: 78vw;
+  max-width: 440px;
+  height: 58vh;
+  background: radial-gradient(ellipse at 72% 16%, rgba(255, 244, 196, 0.34) 0%, rgba(255, 232, 160, 0.12) 42%, transparent 74%);
+  transform: rotate(-16deg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.home-motes {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.home-mote {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8d6, rgba(255, 224, 128, 0));
+  opacity: 0;
+  animation: moteRise 6.5s ease-in-out infinite;
+}
+
+@keyframes moteRise {
+  0% { opacity: 0; transform: translateY(18px) scale(0.7); }
+  25% { opacity: 0.72; }
+  80% { opacity: 0.45; }
+  100% { opacity: 0; transform: translateY(-76px) scale(1.15); }
+}
+
+.home-screen > * {
+  position: relative;
+  z-index: 1;
+}
+
+.home-screen > .home-sunbeam,
+.home-screen > .home-motes {
+  position: absolute;
+  z-index: 0;
+}
+
+.hud-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 168px;
+}
+
+.hud-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(11, 34, 24, 0.84);
+  border: 1px solid currentColor;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(8, 24, 16, 0.32);
+}
+
+.tab-bar.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.tab-bar.cols-3 .tab-btn {
+  padding: 7px 4px;
+  font-size: 12px;
+}
+
+.panel-item.just-upgraded {
+  position: relative;
+  overflow: hidden;
+  border-color: #e6aa38;
+  animation: upgradePop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.panel-item.just-upgraded::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 232, 138, 0.55) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: upgradeSweep 0.52s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes upgradePop {
+  0% { transform: scale(1); }
+  38% { transform: scale(1.022); }
+  100% { transform: scale(1); }
+}
+
+@keyframes upgradeSweep {
+  to { transform: translateX(120%); }
+}
+
+.result-appraisal-pill {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(25, 135, 100, 0.14), rgba(212, 164, 70, 0.2));
+  border: 1px solid rgba(204, 154, 62, 0.55);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--gold-ink);
+}
+
+.global-rank-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #fffdf6, #efe5ca);
+  border: 1.5px solid var(--border-gold);
+  margin-bottom: 10px;
+}
+
+.synergy-chip-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.synergy-info-card {
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: var(--paper-card);
+  border: 1px solid rgba(182, 152, 98, 0.32);
+}

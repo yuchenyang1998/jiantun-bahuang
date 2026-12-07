@@ -8,6 +8,28 @@ export interface CloudActionResult {
   offline?: boolean;
 }
 
+export interface GlobalLeaderboardEntry {
+  rank: number;
+  name: string;
+  bestPower: number;
+  totalWins: number;
+  totalKills: number;
+  isMe: boolean;
+}
+
+export interface GlobalLeaderboardResult {
+  ok: boolean;
+  entries: GlobalLeaderboardEntry[];
+  myRank: {
+    rank: number;
+    name: string;
+    bestPower: number;
+    totalWins: number;
+    totalKills: number;
+  } | null;
+  message?: string;
+}
+
 class CloudSaveServiceImpl {
   private syncing = false;
   private pendingSilentSync = false;
@@ -252,6 +274,43 @@ class CloudSaveServiceImpl {
     } finally {
       this.syncing = false;
       this.notify();
+    }
+  }
+
+  public async fetchLeaderboard(): Promise<GlobalLeaderboardResult> {
+    try {
+      const code = saveManager.get().cloud.syncCode;
+      const res = await fetch(`/api/leaderboard?code=${encodeURIComponent(code)}`);
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        code?: string;
+        entries?: GlobalLeaderboardEntry[];
+        myRank?: GlobalLeaderboardResult['myRank'];
+        message?: string;
+      } | null;
+
+      if (!res.ok || !data?.ok) {
+        const offline = res.status === 404 || res.status === 503 || data?.code === 'DB_NOT_BOUND';
+        return {
+          ok: false,
+          entries: [],
+          myRank: null,
+          message: offline ? '云端榜单暂未开启' : (data?.message ?? '加载榜单失败'),
+        };
+      }
+
+      return {
+        ok: true,
+        entries: data.entries ?? [],
+        myRank: data.myRank ?? null,
+      };
+    } catch {
+      return {
+        ok: false,
+        entries: [],
+        myRank: null,
+        message: '网络不可用，无法拉取全服榜单',
+      };
     }
   }
 }

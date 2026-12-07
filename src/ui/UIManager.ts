@@ -2,10 +2,11 @@ import { soundEngine, type VoiceId } from '../audio/SoundEngine';
 import { CHARACTERS, getCharacterById } from '../config/characters';
 import { ACHIEVEMENTS, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
+import { SYNERGIES } from '../config/synergies';
 import { SWORD_TYPE_LIST } from '../config/swordTypes';
 import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload, type ToastEventPayload } from '../game/GameBridge';
 import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
-import { cloudSaveService } from '../storage/CloudSaveService';
+import { cloudSaveService, type GlobalLeaderboardResult } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
 import type { GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
@@ -26,10 +27,15 @@ export class UIManager {
   private readonly root: HTMLElement;
   private screen: ScreenState = 'home';
   private modal: ModalState = 'none';
-  private codexTab: 'swords' | 'records' = 'swords';
+  private codexTab: 'swords' | 'records' | 'global' = 'swords';
   private cloudTab: 'restore' | 'bind' = 'restore';
   private cloudFeedback: { ok: boolean; text: string } | null = null;
   private cloudDraft = { restoreCode: '', loginAlias: '', bindAlias: '' };
+  private globalBoard: GlobalLeaderboardResult | null = null;
+  private globalBoardLoading = false;
+  private lastUpgradedId: string | null = null;
+  private reportCopied = false;
+  private lastChipSignature = '';
 
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
@@ -63,6 +69,7 @@ export class UIManager {
     lowHpOverlay: HTMLElement;
     toastStack: HTMLElement;
     streakSlot: HTMLElement | null;
+    statusChips: HTMLElement | null;
     dashBtn: HTMLButtonElement;
     burstBtn: HTMLButtonElement;
     shieldBtn: HTMLButtonElement;
@@ -126,6 +133,7 @@ export class UIManager {
     gameBridge.on('matchEnd', (summary) => {
       this.clearFtueHint();
       this.latestSummary = summary;
+      this.reportCopied = false;
       this.screen = 'result';
       this.modal = 'none';
       this.render();
@@ -152,6 +160,7 @@ export class UIManager {
     this.prevDashCooling = false;
     this.prevBurstCooling = false;
     this.prevShieldCooling = false;
+    this.lastChipSignature = '';
     this.toasts = [];
     const totalGames = save.records.survival.gamesPlayed + save.records.endless.gamesPlayed;
     this.showFtueHint = totalGames === 0;
@@ -254,6 +263,28 @@ export class UIManager {
     }, 1480);
   }
 
+  private loadGlobalLeaderboard(): void {
+    this.globalBoardLoading = true;
+    this.render();
+    void cloudSaveService.fetchLeaderboard().then((res) => {
+      this.globalBoard = res;
+      this.globalBoardLoading = false;
+      if (this.modal === 'codex' && this.codexTab === 'global') {
+        this.render();
+      }
+    });
+  }
+
+  private getMatchAppraisal(r: MatchSummary): string {
+    if (r.victory && r.kills >= 5) return '八荒无双剑尊';
+    if (r.victory) return '问道称尊 · 冠绝武林';
+    if (r.peakPower >= 3500) return '万剑归宗';
+    if (r.kills >= 5) return '修罗斩将';
+    if (r.swordsDevoured >= 120) return '神兵吞噬者';
+    if (r.survivalSec >= 120) return '绝境长生客';
+    return '初入剑途';
+  }
+
   private buildHomeHtml(): string {
     const save = saveManager.get();
     const char = getCharacterById(save.selectedCharacterId);
@@ -271,6 +302,15 @@ export class UIManager {
 
     return `
       <div class="home-screen">
+        <div class="home-sunbeam"></div>
+        <div class="home-motes">
+          <span class="home-mote" style="left:16%; top:62%; animation-delay:0s;"></span>
+          <span class="home-mote" style="left:32%; top:74%; animation-delay:1.4s;"></span>
+          <span class="home-mote" style="left:58%; top:68%; animation-delay:2.6s;"></span>
+          <span class="home-mote" style="left:76%; top:56%; animation-delay:0.8s;"></span>
+          <span class="home-mote" style="left:84%; top:72%; animation-delay:3.5s;"></span>
+          <span class="home-mote" style="left:44%; top:46%; animation-delay:4.2s;"></span>
+        </div>
         <div>
           <div class="home-top">
             <div class="top-left-pills">
@@ -392,6 +432,8 @@ export class UIManager {
               </div>
             </div>
 
+            <div id="hud-status-chips" class="hud-chip-row"></div>
+
             <button
               class="hud-minimap-wrap pointer-auto ${this.minimapCollapsed ? 'collapsed' : ''}"
               data-action="toggle-minimap"
@@ -473,6 +515,7 @@ export class UIManager {
             ${r.victory ? ICONS.crown : ICONS.crossedSwords}
           </div>
           <h2 class="panel-title" style="color:${r.victory ? '#b3720d' : '#b82a2a'};">${title}</h2>
+          <div class="result-appraisal-pill">${this.getMatchAppraisal(r)}</div>
           <p style="margin:6px 0 12px; font-size:12px; color:var(--ink-sub);">${subtitle}</p>
 
           <div class="stat-grid-2">
@@ -515,7 +558,95 @@ export class UIManager {
             <button class="mini-btn secondary" style="padding:12px;" data-action="return-home">返回仙府</button>
             <button class="mini-btn" style="padding:12px; font-size:14px;" data-action="start-battle">再战一局</button>
           </div>
+          <button class="mini-btn secondary" style="width:100%; margin-top:8px; padding:9px; font-size:12px;" data-action="copy-report">
+            ${this.reportCopied ? '已复制战报 ✓' : '复制战报分享'}
+          </button>
         </div>
+      </div>
+    `;
+  }
+
+  private buildGlobalBoardHtml(): string {
+    const save = saveManager.get();
+    if (this.globalBoardLoading && !this.globalBoard) {
+      return `<div class="panel-item" style="text-align:center; padding:26px 12px; color:var(--ink-sub); font-size:12px;">正在感应八荒天骄榜…</div>`;
+    }
+
+    const res = this.globalBoard;
+    if (!res || !res.ok) {
+      return `
+        <div class="panel-item" style="text-align:center; padding:22px 12px;">
+          <div style="font-size:13px; font-weight:700; color:var(--ink-sub);">${escapeHtml(res?.message ?? '暂未连接到天骄总榜')}</div>
+          <button class="mini-btn secondary" style="margin-top:10px;" data-action="global-refresh">重新加载</button>
+        </div>
+      `;
+    }
+
+    const myRankHtml = res.myRank
+      ? `
+        <div class="global-rank-banner">
+          <div>
+            <div style="font-size:11px; color:var(--ink-sub);">我的全服排名</div>
+            <div style="font-size:16px; font-weight:900; color:var(--gold-ink); margin-top:2px;">
+              第 ${res.myRank.rank} 名 · ${escapeHtml(res.myRank.name)}
+            </div>
+            <div style="font-size:10px; color:var(--ink-sub); margin-top:2px;">
+              巅峰战力 ${res.myRank.bestPower} · ${res.myRank.totalWins}冠 · ${res.myRank.totalKills}斩
+            </div>
+          </div>
+          ${
+            save.cloud.alias
+              ? `<button class="mini-btn secondary" style="padding:6px 10px;" data-action="global-refresh">刷新</button>`
+              : `<button class="mini-btn" style="padding:6px 10px;" data-action="global-open-bind">绑定道号</button>`
+          }
+        </div>
+      `
+      : `
+        <div class="global-rank-banner">
+          <div>
+            <div style="font-size:12px; font-weight:800; color:var(--ink-main);">尚未登榜</div>
+            <div style="font-size:10px; color:var(--ink-sub); margin-top:2px;">完成一局并同步云端即可参与全服排行</div>
+          </div>
+          <button class="mini-btn" style="padding:6px 11px;" data-action="global-sync-now">同步上榜</button>
+        </div>
+      `;
+
+    if (res.entries.length === 0) {
+      return `
+        ${myRankHtml}
+        <div class="panel-item" style="text-align:center; padding:22px 12px; font-size:12px; color:var(--ink-sub);">
+          天骄榜虚位以待，成为第一位留名的剑修吧！
+        </div>
+      `;
+    }
+
+    return `
+      ${myRankHtml}
+      <div class="roster-list">
+        ${res.entries
+          .map((entry) => {
+            const topCls = entry.rank === 1 ? 'top1' : entry.rank === 2 ? 'top2' : entry.rank === 3 ? 'top3' : '';
+            return `
+              <div class="roster-row ${entry.isMe ? 'me' : ''}">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                  <span class="roster-rank-num ${topCls}">${entry.rank}</span>
+                  <div style="min-width:0;">
+                    <div style="font-size:13px; font-weight:800; color:var(--ink-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                      ${escapeHtml(entry.name)}${entry.isMe ? '<span class="roster-tag me">你</span>' : ''}
+                    </div>
+                    <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">
+                      ${entry.totalWins} 冠 · ${entry.totalKills} 斩
+                    </div>
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div style="font-size:14px; font-weight:800; color:var(--gold-ink); font-variant-numeric:tabular-nums;">${entry.bestPower}</div>
+                  <div style="font-size:9px; color:var(--ink-muted);">巅峰战力</div>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
       </div>
     `;
   }
@@ -724,7 +855,7 @@ export class UIManager {
                     `<span class="level-pip ${idx < lv ? 'filled' : ''}"></span>`
                   ).join('');
                   return `
-                    <div class="panel-item">
+                    <div class="panel-item ${this.lastUpgradedId === up.id ? 'just-upgraded' : ''}">
                       <div class="row-between">
                         <div style="min-width:0;">
                           <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
@@ -757,14 +888,29 @@ export class UIManager {
               <h2 class="panel-title">图鉴与战绩</h2>
               <button class="close-btn" data-action="close-modal" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
             </div>
-            <div class="tab-bar">
+            <div class="tab-bar cols-3">
               <button class="tab-btn ${this.codexTab === 'swords' ? 'active' : ''}" data-action="codex-tab" data-tab="swords">飞剑图鉴</button>
               <button class="tab-btn ${this.codexTab === 'records' ? 'active' : ''}" data-action="codex-tab" data-tab="records">战绩成就</button>
+              <button class="tab-btn ${this.codexTab === 'global' ? 'active' : ''}" data-action="codex-tab" data-tab="global">天骄总榜</button>
             </div>
             <div class="sheet-scroll">
               ${
                 this.codexTab === 'swords'
                   ? `
+                  <div class="section-heading">剑阵羁绊 · 凑齐同系激活</div>
+                  <div class="synergy-chip-grid">
+                    ${SYNERGIES.map(
+                      (syn) => `
+                        <div class="synergy-info-card">
+                          <div class="row-between">
+                            <span style="font-size:12px; font-weight:800; color:var(--ink-main);">${syn.name}</span>
+                            <span style="font-size:10px; font-weight:800; color:var(--jade);">${syn.threshold}把</span>
+                          </div>
+                          <div style="font-size:10px; color:var(--ink-sub); margin-top:3px;">${syn.desc}</div>
+                        </div>
+                      `
+                    ).join('')}
+                  </div>
                   <div class="section-heading">七品剑阶 · 4合1凝练</div>
                   <div class="item-list" style="margin-bottom:14px;">
                     ${QUALITIES.map((q) => {
@@ -816,7 +962,8 @@ export class UIManager {
                     }).join('')}
                   </div>
                 `
-                  : `
+                  : this.codexTab === 'records'
+                    ? `
                   <div class="stat-grid-2" style="margin-top:2px;">
                     <div class="stat-box">
                       <div class="label">八荒演武 · 夺冠 / 巅峰</div>
@@ -854,6 +1001,7 @@ export class UIManager {
                     }).join('')}
                   </div>
                 `
+                    : this.buildGlobalBoardHtml()
               }
             </div>
           </div>
@@ -1164,11 +1312,55 @@ export class UIManager {
             this.modal = 'none';
             this.render();
             break;
-          case 'codex-tab':
+          case 'codex-tab': {
             soundEngine.playUiClick();
-            this.codexTab = el.dataset.tab === 'records' ? 'records' : 'swords';
+            const tab = el.dataset.tab;
+            this.codexTab = tab === 'records' ? 'records' : tab === 'global' ? 'global' : 'swords';
+            if (this.codexTab === 'global') {
+              this.loadGlobalLeaderboard();
+            } else {
+              this.render();
+            }
+            break;
+          }
+          case 'global-refresh':
+            soundEngine.playUiClick();
+            this.loadGlobalLeaderboard();
+            break;
+          case 'global-sync-now':
+            soundEngine.playUiClick();
+            this.globalBoardLoading = true;
+            this.render();
+            void cloudSaveService.syncUp(false).then(() => {
+              this.loadGlobalLeaderboard();
+            });
+            break;
+          case 'global-open-bind':
+            soundEngine.playUiClick();
+            this.cloudTab = 'bind';
+            this.cloudFeedback = null;
+            this.modal = 'settings';
             this.render();
             break;
+          case 'copy-report': {
+            soundEngine.playUiClick();
+            const r = this.latestSummary;
+            if (r) {
+              const appraisal = this.getMatchAppraisal(r);
+              const modeName = GAME_MODES[r.mode].name;
+              const text = `【剑吞八荒·${modeName}】获评「${appraisal}」｜巅峰战力 ${r.peakPower} · ${r.realmName} · ${r.kills}斩/${r.swordsDevoured}兵 · 存活 ${this.formatTime(r.survivalSec)}！`;
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(text).finally(() => {
+                  this.reportCopied = true;
+                  this.render();
+                });
+              } else {
+                this.reportCopied = true;
+                this.render();
+              }
+            }
+            break;
+          }
           case 'preview-char':
             soundEngine.playUiClick();
             if (el.dataset.id) {
@@ -1204,6 +1396,12 @@ export class UIManager {
           case 'buy-upgrade': {
             const id = el.dataset.id as Parameters<typeof saveManager.buyMetaUpgrade>[0];
             if (id && saveManager.buyMetaUpgrade(id)) {
+              this.lastUpgradedId = id;
+              window.setTimeout(() => {
+                if (this.lastUpgradedId === id) {
+                  this.lastUpgradedId = null;
+                }
+              }, 560);
               soundEngine.playSynthesis();
               void cloudSaveService.syncUp(true);
               this.render();
@@ -1348,6 +1546,7 @@ export class UIManager {
           lowHpOverlay: q('hud-lowhp')!,
           toastStack: q('hud-toasts')!,
           streakSlot: q('hud-killstreak'),
+          statusChips: q('hud-status-chips'),
           dashBtn: q<HTMLButtonElement>('btn-dash')!,
           burstBtn: q<HTMLButtonElement>('btn-burst')!,
           shieldBtn: q<HTMLButtonElement>('btn-shield')!,
@@ -1387,6 +1586,23 @@ export class UIManager {
 
     r.dangerOverlay.style.display = snap.inDangerZone ? 'block' : 'none';
     r.lowHpOverlay.style.display = snap.hp > 0 && hpRatio <= 0.3 && !snap.inDangerZone ? 'block' : 'none';
+
+    if (r.statusChips) {
+      const chipSig =
+        snap.activeSynergies.map((s) => s.id).join(',') +
+        '|' +
+        snap.activeBuffs.map((b) => b.label).join(',');
+      if (chipSig !== this.lastChipSignature) {
+        this.lastChipSignature = chipSig;
+        const synHtml = snap.activeSynergies
+          .map((s) => `<span class="hud-mini-chip" style="color:${s.color};">${s.name}</span>`)
+          .join('');
+        const buffHtml = snap.activeBuffs
+          .map((b) => `<span class="hud-mini-chip" style="color:${b.color};">${b.label}</span>`)
+          .join('');
+        r.statusChips.innerHTML = synHtml + buffHtml;
+      }
+    }
 
     const top3 = snap.leaderboard.slice(0, 3);
     const playerIdx = snap.leaderboard.findIndex((e) => e.isPlayer);

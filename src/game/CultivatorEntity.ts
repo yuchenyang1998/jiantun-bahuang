@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { getQuality } from '../config/qualities';
 import { getRealmByPower, REALMS } from '../config/realms';
+import { computeActiveSynergies, sumSynergyEffects, type SynergyConfig } from '../config/synergies';
 import { getCultivatorTextureKey, getSwordTextureKey } from '../graphics/TextureBakery';
 import type {
   AIPersonality,
@@ -74,13 +75,17 @@ export class CultivatorEntity implements CombatantView {
   public burstDurationMult = 1;
   public guardCdMult = 1;
   public giantKillerBonus = 0;
-  public thunderBonus = 0;
-  public iceBonus = 0;
-  public fireBonus = 0;
-  public vampireBonus = 0;
+  private baseThunderBonus = 0;
+  private baseIceBonus = 0;
+  private baseFireBonus = 0;
+  private baseVampireBonus = 0;
   public devourFrenzyBonus = 0;
   public synthesisThresholdReduction = 0;
   public maxVisualSwords: number;
+
+  public activeSynergies: SynergyConfig[] = [];
+  private synergyEffects = sumSynergyEffects([]);
+  private lastSynergyCountCheck = -1;
 
   // Active skills & status timers
   public dashTimer = 0;
@@ -101,6 +106,7 @@ export class CultivatorEntity implements CombatantView {
   public frenzyTimer = 0;
   public windBoostTimer = 0;
   public plazaBuffActive = false;
+  public inSpring = false;
   public springHealVfxCd = 0;
   public hitFlashTimer = 0;
   public isLeader = false;
@@ -119,6 +125,7 @@ export class CultivatorEntity implements CombatantView {
   private readonly hpBarGfx: Phaser.GameObjects.Graphics;
   private readonly crownSprite: Phaser.GameObjects.Image;
   private readonly swordSprites = new Map<number, Phaser.GameObjects.Image>();
+  private readonly swordSpawnPop = new Map<number, number>();
   private walkPhase = Math.random() * Math.PI * 2;
   private dashGhostTimer = 0;
   private readonly baseBodyScale: number;
@@ -234,6 +241,30 @@ export class CultivatorEntity implements CombatantView {
     return this.shieldTimer > 0;
   }
 
+  public get thunderBonus(): number {
+    return this.baseThunderBonus + this.synergyEffects.thunderBonus;
+  }
+
+  public get iceBonus(): number {
+    return this.baseIceBonus + this.synergyEffects.iceBonus;
+  }
+
+  public get fireBonus(): number {
+    return this.baseFireBonus + this.synergyEffects.fireBonus;
+  }
+
+  public get vampireBonus(): number {
+    return this.baseVampireBonus + this.synergyEffects.vampireBonus;
+  }
+
+  public getBodyTextureKey(): string {
+    return this.bodySprite.texture.key;
+  }
+
+  public getBodyScale(): number {
+    return this.baseBodyScale;
+  }
+
   public get orbitSpeed(): number {
     const realmBonus = REALMS[this.realmIndex]?.orbitSpeedBonus ?? 0;
     const chillFactor = this.chillTimer > 0 ? 0.62 : 1;
@@ -241,6 +272,7 @@ export class CultivatorEntity implements CombatantView {
     const frenzyFactor = this.frenzyTimer > 0 ? 1 + this.devourFrenzyBonus : 1;
     const windFactor = this.windBoostTimer > 0 ? 1.32 : 1;
     const plazaFactor = this.plazaBuffActive ? 1.12 : 1;
+    const synergyFactor = 1 + this.synergyEffects.orbitSpeedBonus;
     return (
       (this.baseOrbitSpeed + realmBonus) *
       this.orbitSpeedMult *
@@ -248,7 +280,8 @@ export class CultivatorEntity implements CombatantView {
       burstFactor *
       frenzyFactor *
       windFactor *
-      plazaFactor
+      plazaFactor *
+      synergyFactor
     );
   }
 
@@ -286,8 +319,8 @@ export class CultivatorEntity implements CombatantView {
 
   public getStatModifiers(): SwordStatModifiers {
     return {
-      atkMult: this.atkMult * (this.burstTimer > 0 ? 1.28 : 1),
-      durabilityMult: this.durabilityMult,
+      atkMult: (this.atkMult + this.synergyEffects.atkMultBonus) * (this.burstTimer > 0 ? 1.28 : 1),
+      durabilityMult: this.durabilityMult + this.synergyEffects.durabilityMultBonus,
       radiusMult: this.radiusMult * (this.burstTimer > 0 ? 1.26 : 1),
       elementBonus: this.character?.elementBonus,
       synthesisThresholdReduction: this.synthesisThresholdReduction,
@@ -295,13 +328,32 @@ export class CultivatorEntity implements CombatantView {
     };
   }
 
-  public addSword(quality: QualityTier, element: SwordElement, stack = 1): { synthesized: SynthesisEvent[]; realmUp: number | null } {
+  public recomputeSynergies(): SynergyConfig[] {
+    const prevIds = new Set(this.activeSynergies.map((s) => s.id));
+    const next = computeActiveSynergies(this.formation.swords);
+    const newlyActivated = next.filter((s) => !prevIds.has(s.id));
+    const changed = next.length !== this.activeSynergies.length || newlyActivated.length > 0;
+    this.activeSynergies = next;
+    this.synergyEffects = sumSynergyEffects(next);
+    this.lastSynergyCountCheck = this.formation.totalLogicalSwords;
+    if (changed) {
+      this.formation.refreshStats(this.getStatModifiers());
+    }
+    return newlyActivated;
+  }
+
+  public addSword(
+    quality: QualityTier,
+    element: SwordElement,
+    stack = 1
+  ): { synthesized: SynthesisEvent[]; realmUp: number | null; newSynergies: SynergyConfig[] } {
     const { synthesized } = this.formation.addSword(quality, element, this.getStatModifiers(), stack);
+    const newSynergies = this.recomputeSynergies();
     this.peakPower = Math.max(this.peakPower, this.formation.totalPower);
     this.peakSwords = Math.max(this.peakSwords, this.formation.totalLogicalSwords);
     const realmUp = this.checkRealmBreakthrough();
     this.syncSwordSprites();
-    return { synthesized, realmUp };
+    return { synthesized, realmUp, newSynergies };
   }
 
   public checkRealmBreakthrough(): number | null {
@@ -354,19 +406,19 @@ export class CultivatorEntity implements CombatantView {
         this.burstDurationMult += talent.value;
         break;
       case 'thunderChain':
-        this.thunderBonus += talent.value;
+        this.baseThunderBonus += talent.value;
         for (let i = 0; i < 3; i++) this.addSword(2, 'thunder');
         break;
       case 'iceChill':
-        this.iceBonus += talent.value;
+        this.baseIceBonus += talent.value;
         for (let i = 0; i < 3; i++) this.addSword(2, 'ice');
         break;
       case 'fireBurn':
-        this.fireBonus += talent.value;
+        this.baseFireBonus += talent.value;
         for (let i = 0; i < 3; i++) this.addSword(2, 'fire');
         break;
       case 'vampireAura':
-        this.vampireBonus += talent.value;
+        this.baseVampireBonus += talent.value;
         for (let i = 0; i < 2; i++) this.addSword(3, 'vampire');
         break;
       case 'heavyGuard':
@@ -434,7 +486,7 @@ export class CultivatorEntity implements CombatantView {
     if (this.devourFrenzyBonus > 0) {
       this.frenzyTimer = 5.0;
     }
-    this.healHp(this.maxHp * 0.16);
+    this.healHp(this.maxHp * (0.16 + this.synergyEffects.killHealPct));
   }
 
   public applyChill(duration: number): void {
@@ -664,7 +716,18 @@ export class CultivatorEntity implements CombatantView {
 
       const qCfg = getQuality(s.quality);
       const stackBoost = s.stack > 1 ? Math.min(1.42, 1 + Math.log2(s.stack) * 0.12) : 1;
-      sprite.setScale(0.46 * qCfg.scale * stackBoost);
+      let popMult = 1;
+      const popRemain = this.swordSpawnPop.get(s.uid);
+      if (popRemain !== undefined && popRemain > 0) {
+        const nextPop = Math.max(0, popRemain - dt);
+        if (nextPop <= 0) {
+          this.swordSpawnPop.delete(s.uid);
+        } else {
+          this.swordSpawnPop.set(s.uid, nextPop);
+          popMult = 1 + (nextPop / 0.18) * 0.48;
+        }
+      }
+      sprite.setScale(0.46 * qCfg.scale * stackBoost * popMult);
 
       if (s.hitFlash > 0) {
         sprite.setTintFill(0xffffff);
@@ -688,6 +751,7 @@ export class CultivatorEntity implements CombatantView {
           .image(this.x, this.y, expectedKey)
           .setDepth(10 + Math.min(5, s.quality));
         this.swordSprites.set(s.uid, sprite);
+        this.swordSpawnPop.set(s.uid, 0.18);
       } else if (sprite.texture.key !== expectedKey) {
         sprite.setTexture(expectedKey);
       }
@@ -697,7 +761,12 @@ export class CultivatorEntity implements CombatantView {
       if (!activeUids.has(uid)) {
         sprite.destroy();
         this.swordSprites.delete(uid);
+        this.swordSpawnPop.delete(uid);
       }
+    }
+
+    if (this.formation.totalLogicalSwords !== this.lastSynergyCountCheck) {
+      this.recomputeSynergies();
     }
   }
 
