@@ -1,6 +1,6 @@
 export type QualityTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-export type SwordElement = 'standard' | 'thunder' | 'ice' | 'fire' | 'vampire' | 'heavy';
+export type SwordElement = 'standard' | 'saber' | 'thunder' | 'ice' | 'fire' | 'vampire' | 'heavy';
 
 export type GameModeId = 'survival' | 'endless';
 

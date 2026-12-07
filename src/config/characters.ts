@@ -22,8 +22,10 @@ export const CHARACTERS: readonly CharacterConfig[] = [
     burstCooldownMult: 1.0,
     devourBonusRate: 1.0,
     startingSwords: [
-      { quality: 0, element: 'standard', count: 8 },
-      { quality: 1, element: 'standard', count: 2 },
+      { quality: 0, element: 'standard', count: 5 },
+      { quality: 0, element: 'saber', count: 3 },
+      { quality: 1, element: 'standard', count: 1 },
+      { quality: 1, element: 'saber', count: 1 },
     ],
   },
   {
@@ -47,7 +49,8 @@ export const CHARACTERS: readonly CharacterConfig[] = [
     burstCooldownMult: 1.0,
     devourBonusRate: 1.0,
     startingSwords: [
-      { quality: 0, element: 'standard', count: 7 },
+      { quality: 0, element: 'saber', count: 4 },
+      { quality: 0, element: 'standard', count: 3 },
       { quality: 1, element: 'ice', count: 3 },
     ],
     elementBonus: {
@@ -76,7 +79,8 @@ export const CHARACTERS: readonly CharacterConfig[] = [
     burstCooldownMult: 0.92,
     devourBonusRate: 1.05,
     startingSwords: [
-      { quality: 0, element: 'standard', count: 7 },
+      { quality: 0, element: 'standard', count: 4 },
+      { quality: 0, element: 'saber', count: 3 },
       { quality: 1, element: 'thunder', count: 3 },
     ],
     elementBonus: {
@@ -105,7 +109,8 @@ export const CHARACTERS: readonly CharacterConfig[] = [
     burstCooldownMult: 0.88,
     devourBonusRate: 1.25,
     startingSwords: [
-      { quality: 0, element: 'standard', count: 6 },
+      { quality: 0, element: 'saber', count: 4 },
+      { quality: 0, element: 'heavy', count: 2 },
       { quality: 1, element: 'fire', count: 2 },
       { quality: 1, element: 'vampire', count: 2 },
     ],

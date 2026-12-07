@@ -101,6 +101,7 @@ export class BattleScene extends Phaser.Scene {
   // Live lobby showcase visuals
   private lobbyBody: Phaser.GameObjects.Image | null = null;
   private lobbyAura: Phaser.GameObjects.Image | null = null;
+  private lobbyVortex: Phaser.GameObjects.Image | null = null;
   private lobbySwords: Array<{
     sprite: Phaser.GameObjects.Image;
     ring: number;
@@ -215,37 +216,65 @@ export class BattleScene extends Phaser.Scene {
     for (const s of this.scenerySprites) s.destroy();
     this.scenerySprites = [];
 
-    // Ring of picturesque bamboo & peach blossom trees framing the central martial arts plaza
+    // 4 Wulin Martial Arts Crimson Banners framing the central stone arena entrances!
+    const bannerAngles = [-Math.PI * 0.75, -Math.PI * 0.25, Math.PI * 0.25, Math.PI * 0.75];
+    for (const a of bannerAngles) {
+      const b = this.add
+        .image(Math.cos(a) * 285, Math.sin(a) * 285, 'prop_banner')
+        .setDepth(2)
+        .setScale(0.95);
+      this.scenerySprites.push(b);
+    }
+
+    // 4 Serene Jade Lotus Ponds in the outer meadow quadrants
+    const pondCoords = [
+      { x: -720, y: -640 },
+      { x: 760, y: -580 },
+      { x: -680, y: 700 },
+      { x: 740, y: 680 },
+    ];
+    for (const p of pondCoords) {
+      const pond = this.add.image(p.x, p.y, 'prop_pond').setDepth(1).setScale(1.12);
+      this.scenerySprites.push(pond);
+    }
+
+    // Ring of upright 2.5D bamboo & peach blossom trees around the central plaza
     const innerRingCount = 8;
     for (let i = 0; i < innerRingCount; i++) {
-      const a = (i / innerRingCount) * Math.PI * 2 + 0.25;
-      const dist = 335 + (i % 2) * 35;
+      const a = (i / innerRingCount) * Math.PI * 2 + 0.12;
+      const dist = 365 + (i % 2) * 40;
       const key = i % 3 === 0 ? 'prop_peach' : 'prop_bamboo';
       const img = this.add
         .image(Math.cos(a) * dist, Math.sin(a) * dist, key)
         .setDepth(2)
-        .setScale(0.86 + (i % 3) * 0.08)
-        .setRotation((i * 1.1) % (Math.PI * 2))
-        .setAlpha(0.94);
+        .setScale(0.84 + (i % 3) * 0.08)
+        .setAlpha(0.95);
       this.scenerySprites.push(img);
     }
 
-    // Scenic bamboo groves, peach trees & sword steles distributed across the outer Wulin arena
-    const outerCount = 54;
+    // Scenic upright bamboo groves, peach trees, banners & sword steles across the outer Wulin map
+    const outerCount = 52;
     for (let i = 0; i < outerCount; i++) {
-      // Deterministic golden-angle spread for harmonious placement
       const a = i * 2.39996;
-      const r = 470 + Math.sqrt((i + 1) / outerCount) * 1420;
+      const r = 490 + Math.sqrt((i + 1) / outerCount) * 1380;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      const kindRoll = i % 7;
-      const key = kindRoll === 0 || kindRoll === 3 ? 'prop_peach' : kindRoll === 5 ? 'prop_stele' : 'prop_bamboo';
+      // Avoid placing trees directly on top of lotus ponds
+      if (pondCoords.some((p) => Math.hypot(x - p.x, y - p.y) < 170)) continue;
+      const kindRoll = i % 9;
+      const key =
+        kindRoll === 0 || kindRoll === 3
+          ? 'prop_peach'
+          : kindRoll === 5
+            ? 'prop_stele'
+            : kindRoll === 7
+              ? 'prop_banner'
+              : 'prop_bamboo';
       const img = this.add
         .image(x, y, key)
         .setDepth(2)
-        .setScale(key === 'prop_stele' ? 0.92 : 0.78 + (i % 4) * 0.1)
-        .setRotation(key === 'prop_stele' ? 0 : (i * 0.7) % (Math.PI * 2))
-        .setAlpha(0.92);
+        .setScale(key === 'prop_stele' || key === 'prop_banner' ? 0.92 : 0.8 + (i % 4) * 0.09)
+        .setAlpha(0.94);
       this.scenerySprites.push(img);
     }
   }
@@ -301,6 +330,8 @@ export class BattleScene extends Phaser.Scene {
     this.lobbyBody = null;
     this.lobbyAura?.destroy();
     this.lobbyAura = null;
+    this.lobbyVortex?.destroy();
+    this.lobbyVortex = null;
     for (const s of this.lobbySwords) s.sprite.destroy();
     this.lobbySwords = [];
   }
@@ -311,36 +342,42 @@ export class BattleScene extends Phaser.Scene {
 
     // Position camera so the showcase sits cleanly in the open middle-upper stage above the home bottom deck
     this.cameras.main.stopFollow();
-    this.cameras.main.setZoom(0.94);
+    this.cameras.main.setZoom(0.92);
     this.cameras.main.centerOn(0, 62);
 
-    this.centerBagua.setAlpha(0.18).setTint(char.primaryInt);
+    this.centerBagua.setAlpha(0.2).setTint(0xfff2c2);
     this.arenaOverlay.clear();
 
     this.lobbyAura = this.add
-      .image(0, 0, 'formation_bagua')
+      .image(0, 4, 'formation_bagua')
       .setDepth(4)
-      .setScale(0.98)
+      .setScale(1.1)
       .setAlpha(0.45)
       .setTint(char.primaryInt);
 
-    this.lobbyBody = this.add
-      .image(0, 0, getCultivatorTextureKey(char.id))
-      .setDepth(12)
-      .setScale(0.82);
+    this.lobbyVortex = this.add
+      .image(0, 0, 'vfx_vortex')
+      .setDepth(8)
+      .setScale(1.22)
+      .setAlpha(0.5);
 
-    const specialEl: SwordElement = char.elementBonus?.element ?? 'standard';
-    // 3-ring blooming radial chrysanthemum showcase showing progressive sword shapes & sizes!
-    const showcaseRings: Array<{ count: number; radius: number; qualities: QualityTier[] }> = [
-      { count: 14, radius: 60, qualities: [0, 1] },
-      { count: 20, radius: 102, qualities: [2, 3, 4] },
-      { count: 12, radius: 146, qualities: [4, 5, 6] },
+    this.lobbyBody = this.add
+      .image(0, -6, getCultivatorTextureKey(char.id))
+      .setDepth(14)
+      .setScale(0.76);
+
+    const specialEl: SwordElement = char.elementBonus?.element ?? 'saber';
+    // 3-ring blooming radial chrysanthemum showcasing BOTH Sabers (刀) & Swords (剑) across tiers!
+    const showcaseRings: Array<{ count: number; radius: number; qualities: QualityTier[]; elements: SwordElement[] }> = [
+      { count: 14, radius: 64, qualities: [0, 1], elements: ['standard', 'saber'] },
+      { count: 20, radius: 106, qualities: [2, 3, 4], elements: ['saber', 'standard', specialEl, 'heavy'] },
+      { count: 12, radius: 150, qualities: [4, 5, 6], elements: [specialEl, 'heavy', 'standard', 'fire'] },
     ];
 
     showcaseRings.forEach((ringSpec, ringIdx) => {
       for (let i = 0; i < ringSpec.count; i++) {
         const q = ringSpec.qualities[i % ringSpec.qualities.length];
-        const el: SwordElement = i % 3 === 0 ? specialEl : 'standard';
+        const el = ringSpec.elements[i % ringSpec.elements.length];
         const sprite = this.add
           .image(0, 0, getSwordTextureKey(q, el))
           .setDepth(10 + ringIdx)
@@ -357,12 +394,15 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private stepLobbyShowcase(dt: number): void {
-    this.lobbyPhase += dt * 0.95;
+    this.lobbyPhase += dt * 0.98;
     if (this.lobbyAura) {
       this.lobbyAura.rotation += dt * 0.35;
     }
+    if (this.lobbyVortex) {
+      this.lobbyVortex.rotation += dt * 2.2;
+    }
     if (this.lobbyBody) {
-      this.lobbyBody.y = Math.sin(this.lobbyPhase * 1.5) * 4;
+      this.lobbyBody.y = -6 + Math.sin(this.lobbyPhase * 2.2) * 3.2;
     }
     for (const s of this.lobbySwords) {
       const spd = s.ring === 0 ? 1.05 : s.ring === 1 ? 0.85 : 0.68;

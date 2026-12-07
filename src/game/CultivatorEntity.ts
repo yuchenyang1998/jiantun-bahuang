@@ -108,11 +108,13 @@ export class CultivatorEntity implements CombatantView {
   private readonly scene: Phaser.Scene;
   private readonly bodySprite: Phaser.GameObjects.Image;
   private readonly auraSprite: Phaser.GameObjects.Image;
+  private readonly vortexSprite: Phaser.GameObjects.Image;
   private readonly shieldGraphics: Phaser.GameObjects.Arc;
   private readonly labelText: Phaser.GameObjects.Text;
   private readonly hpBarBg: Phaser.GameObjects.Rectangle;
   private readonly hpBarFill: Phaser.GameObjects.Rectangle;
   private readonly swordSprites = new Map<number, Phaser.GameObjects.Image>();
+  private walkPhase = Math.random() * Math.PI * 2;
 
   constructor(scene: Phaser.Scene, init: CultivatorInit) {
     this.scene = scene;
@@ -146,13 +148,19 @@ export class CultivatorEntity implements CombatantView {
     this.maxHp = this.baseMaxHp;
     this.hp = this.maxHp;
 
-    // Rotating Bagua formation ring under cultivator
+    // Rotating Bagua formation ring + spinning blade-wind vortex under cultivator
     this.auraSprite = scene.add
       .image(this.x, this.y, 'formation_bagua')
       .setDepth(4)
       .setAlpha(this.isPlayer ? 0.42 : 0.24)
       .setScale(0.45)
-      .setTint(this.isBoss ? 0xff4d6d : this.character?.primaryInt ?? 0x56d8ce);
+      .setTint(this.isBoss ? 0xff4d6d : this.character?.primaryInt ?? 0xffe49e);
+
+    this.vortexSprite = scene.add
+      .image(this.x, this.y, 'vfx_vortex')
+      .setDepth(8)
+      .setAlpha(this.isPlayer ? 0.42 : 0.24)
+      .setScale(0.5);
 
     // Shield dome graphic
     this.shieldGraphics = scene.add
@@ -161,14 +169,14 @@ export class CultivatorEntity implements CombatantView {
       .setDepth(16)
       .setVisible(false);
 
-    // Cultivator avatar
+    // 2.5D upright Wulin hero avatar
     const texKey = init.character
       ? getCultivatorTextureKey(init.character.id)
       : getCultivatorTextureKey(this.isBoss ? 'boss' : init.aiSkinId ?? 'ai_0');
     this.bodySprite = scene.add
       .image(this.x, this.y, texKey)
-      .setDepth(12)
-      .setScale(this.isBoss ? 0.84 : 0.62);
+      .setDepth(14)
+      .setScale(this.isBoss ? 0.78 : 0.62);
 
     // Compact name & realm plate + HP bar
     this.labelText = scene.add
@@ -478,10 +486,19 @@ export class CultivatorEntity implements CombatantView {
   }
 
   private updateVisuals(dt: number): void {
-    this.bodySprite.setPosition(this.x, this.y);
-    if (Math.hypot(this.vx, this.vy) > 15) {
-      const targetRot = Math.atan2(this.vy, this.vx) + Math.PI / 2;
-      this.bodySprite.rotation = Phaser.Math.Angle.RotateTo(this.bodySprite.rotation, targetRot, dt * 8);
+    // 2.5D upright Wulin hero animation: lively running bounce + subtle tilt + horizontal flip
+    const speed = Math.hypot(this.vx, this.vy);
+    const moving = speed > 14 || this.dashTimer > 0;
+    this.walkPhase += dt * (moving ? 13.5 : 3.2);
+    const bobY = moving ? -Math.abs(Math.sin(this.walkPhase)) * 5.2 : Math.sin(this.walkPhase) * 1.6;
+    const tilt = moving ? Math.sin(this.walkPhase) * 0.085 : 0;
+
+    this.bodySprite.setPosition(this.x, this.y - 6 + bobY);
+    this.bodySprite.rotation = Phaser.Math.Linear(this.bodySprite.rotation, tilt, dt * 14);
+    if (this.vx < -10) {
+      this.bodySprite.setFlipX(true);
+    } else if (this.vx > 10) {
+      this.bodySprite.setFlipX(false);
     }
 
     // Chill blue tint or frenzy red-gold tint
@@ -493,14 +510,28 @@ export class CultivatorEntity implements CombatantView {
       this.bodySprite.clearTint();
     }
 
-    // Aura Bagua scales with realm & outer radius (gives strong cultivators true presence!)
+    // Aura Bagua + spinning blade-wind vortex ring scale with formation radius
     const realm = REALMS[this.realmIndex] ?? REALMS[0];
     const targetAuraScale = Math.max(0.45, (this.formation.outerRadius * 1.65) / 256);
-    this.auraSprite.setPosition(this.x, this.y);
+    this.auraSprite.setPosition(this.x, this.y + 4);
     this.auraSprite.rotation += dt * (0.45 + this.realmIndex * 0.12);
     this.auraSprite.setScale(Phaser.Math.Linear(this.auraSprite.scaleX, targetAuraScale, dt * 4));
     this.auraSprite.setAlpha(
       this.burstTimer > 0 ? 0.62 : this.isPlayer ? 0.36 + this.realmIndex * 0.04 : 0.2 + this.realmIndex * 0.04
+    );
+
+    const targetVortexScale = Math.max(0.48, (this.formation.outerRadius * 1.95) / 256);
+    this.vortexSprite.setPosition(this.x, this.y);
+    this.vortexSprite.rotation += dt * this.orbitSpeed * 1.35;
+    this.vortexSprite.setScale(Phaser.Math.Linear(this.vortexSprite.scaleX, targetVortexScale, dt * 5));
+    this.vortexSprite.setAlpha(
+      this.formation.swords.length === 0
+        ? 0
+        : this.burstTimer > 0
+          ? 0.78
+          : this.isPlayer
+            ? 0.44
+            : 0.24
     );
 
     // Shield dome
@@ -511,13 +542,14 @@ export class CultivatorEntity implements CombatantView {
       this.shieldGraphics.setVisible(false);
     }
 
-    // Floating name + realm + HP bar
-    const barW = this.isBoss ? 68 : 48;
+    // Floating name + realm + HP bar above 2.5D hero head
+    const barW = this.isBoss ? 68 : 50;
     const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
-    this.labelText.setPosition(this.x, this.y - 34);
+    const headOffset = this.isBoss ? 58 : 48;
+    this.labelText.setPosition(this.x, this.y - headOffset);
     this.labelText.setText(`${realm.name.slice(0, 2)}·${this.name}`);
-    this.hpBarBg.setPosition(this.x, this.y - 29);
-    this.hpBarFill.setPosition(this.x - barW / 2, this.y - 29);
+    this.hpBarBg.setPosition(this.x, this.y - headOffset + 6);
+    this.hpBarFill.setPosition(this.x - barW / 2, this.y - headOffset + 6);
     this.hpBarFill.width = barW * hpRatio;
 
     // Sync & position orbiting sword sprites in a radial blooming chrysanthemum formation!
@@ -579,6 +611,7 @@ export class CultivatorEntity implements CombatantView {
     this.alive = false;
     this.bodySprite.destroy();
     this.auraSprite.destroy();
+    this.vortexSprite.destroy();
     this.shieldGraphics.destroy();
     this.labelText.destroy();
     this.hpBarBg.destroy();

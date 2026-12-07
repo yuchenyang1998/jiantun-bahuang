@@ -537,17 +537,18 @@ export class UIManager {
                       `;
                     }).join('')}
                   </div>
-                  <div class="section-heading" style="color:var(--jade);">六大灵剑种</div>
+                  <div class="section-heading" style="color:var(--jade);">七大武林神兵（刀剑双绝）</div>
                   <div class="item-list">
                     ${SWORD_TYPE_LIST.map((el) => {
                       const found = save.discoveredElements.includes(el.id);
                       const paperElInk: Record<string, string> = {
                         standard: '#225e4a',
+                        saber: '#a8640d',
                         thunder: '#1c63b8',
                         ice: '#0f788f',
                         fire: '#c44516',
                         vampire: '#b31f53',
-                        heavy: '#9c6611',
+                        heavy: '#8c520a',
                       };
                       return `
                         <div class="codex-sword-card" style="opacity:${found ? 1 : 0.6};">
