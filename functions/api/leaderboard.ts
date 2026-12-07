@@ -64,9 +64,11 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
         const higher = await db
           .prepare(
             `SELECT COUNT(*) AS cnt FROM player_saves
-             WHERE best_power > ? OR (best_power = ? AND total_wins > ?)`
+             WHERE best_power > ?
+                OR (best_power = ? AND total_wins > ?)
+                OR (best_power = ? AND total_wins = ? AND total_kills > ?)`
           )
-          .bind(me.best_power, me.best_power, me.total_wins)
+          .bind(me.best_power, me.best_power, me.total_wins, me.best_power, me.total_wins, me.total_kills)
           .first<{ cnt: number }>();
 
         myRank = {

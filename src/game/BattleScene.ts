@@ -897,6 +897,8 @@ export class BattleScene extends Phaser.Scene {
     this.matchPaused = false;
     this.waitingForTalent = false;
     this.plazaActive = false;
+    this.swordRainTimer = 0;
+    this.finalShowdownActive = false;
     this.plazaLabel.setVisible(false);
     this.joystick?.setEnabled(false);
     this.clearWorld();
@@ -908,13 +910,21 @@ export class BattleScene extends Phaser.Scene {
     if (!this.player || !this.waitingForTalent) return;
     const talent = TALENTS.find((t) => t.id === talentId);
     if (talent) {
-      this.player.applyTalent(talent);
+      const newSynergies = this.player.applyTalent(talent);
       soundEngine.playSynthesis();
       this.spawnShockwave(this.player.x, this.player.y, 0xffd859, 1.9);
       gameBridge.emit('toast', {
         text: `领悟 · ${talent.name}`,
         accent: '#ffd859',
       });
+      for (const syn of newSynergies) {
+        this.spawnShockwave(this.player.x, this.player.y, 0xffe48c, 2.2);
+        gameBridge.emit('toast', {
+          text: `羁绊激活 · ${syn.name}`,
+          subtext: syn.desc,
+          accent: syn.color,
+        });
+      }
     }
     this.waitingForTalent = false;
     this.matchPaused = false;
@@ -932,6 +942,7 @@ export class BattleScene extends Phaser.Scene {
 
       // Lei Zhenzi signature: 雷闪天罚 — strike up to 2 nearby enemies with lightning arcs on dash!
       if (this.player.character?.signatureId === 'thunder_blink') {
+        const showDmg = saveManager.get().settings.showDamageNumbers;
         const targets = this.cultivators
           .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 330)
           .sort(
@@ -940,12 +951,17 @@ export class BattleScene extends Phaser.Scene {
               Math.hypot(b.x - this.player!.x, b.y - this.player!.y)
           )
           .slice(0, 2);
-        const dmg = 22 + this.player.realmIndex * 8;
+        const baseDmg = 22 + this.player.realmIndex * 8;
         for (const t of targets) {
+          if (!this.matchRunning || !t.alive) break;
+          const def = (t.shieldActive ? 0.5 : 1) * (t.compactMode ? 0.78 : 1);
+          const dmg = Math.max(8, Math.round(baseDmg * def));
           this.spawnLightningArc(this.player.x, this.player.y, t.x, t.y);
           t.hp -= dmg;
           t.triggerHitFlash();
-          this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#b894ff');
+          if (showDmg) {
+            this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#b894ff');
+          }
           if (t.hp <= 0 && t.alive) {
             t.alive = false;
             this.handleCultivatorDeath(t, this.player);
@@ -1026,21 +1042,27 @@ export class BattleScene extends Phaser.Scene {
 
       // Su Hanyue signature: 霜月冰环 — frost nova chills & knocks back nearby enemies on Shield!
       if (this.player.character?.signatureId === 'frost_nova') {
+        const showDmg = saveManager.get().settings.showDamageNumbers;
         this.spawnShockwave(this.player.x, this.player.y, 0x9ef6ff, 3.1);
-        const dmg = 16 + this.player.realmIndex * 6;
+        const baseDmg = 16 + this.player.realmIndex * 6;
         for (const t of this.cultivators) {
+          if (!this.matchRunning) break;
           if (!t.alive || t.isPlayer) continue;
           const dx = t.x - this.player.x;
           const dy = t.y - this.player.y;
           const d = Math.hypot(dx, dy);
           if (d <= 290) {
+            const def = (t.shieldActive ? 0.5 : 1) * (t.compactMode ? 0.78 : 1);
+            const dmg = Math.max(6, Math.round(baseDmg * def));
             t.applyChill(2.2);
             t.hp -= dmg;
             t.triggerHitFlash();
             if (d > 1) {
               t.applyKnockback((dx / d) * 190, (dy / d) * 190);
             }
-            this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#8ceeff');
+            if (showDmg) {
+              this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#8ceeff');
+            }
             if (t.hp <= 0 && t.alive) {
               t.alive = false;
               this.handleCultivatorDeath(t, this.player);
@@ -1874,6 +1896,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private updateProjectiles(dt: number): void {
+    const showDmg = saveManager.get().settings.showDamageNumbers;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.ttl -= dt;
@@ -1882,14 +1905,18 @@ export class BattleScene extends Phaser.Scene {
       p.sprite.setPosition(p.x, p.y);
       p.sprite.setAlpha(Math.min(1, p.ttl * 3));
 
-      const owner = this.cultivators.find((c) => c.id === p.ownerId) ?? null;
+      const owner =
+        this.player?.id === p.ownerId
+          ? this.player
+          : (this.cultivators.find((c) => c.id === p.ownerId) ?? null);
 
       for (let j = 0; j < this.cultivators.length; j++) {
+        if (!this.matchRunning) break;
         const target = this.cultivators[j];
         if (!target.alive || target.id === p.ownerId || p.hitIds.has(target.id)) continue;
         if (Math.hypot(target.x - p.x, target.y - p.y) < 38) {
           p.hitIds.add(target.id);
-          const def = (target.shieldActive ? 0.5 : 1) * (target.compactMode ? 0.8 : 1);
+          const def = (target.shieldActive ? 0.5 : 1) * (target.compactMode ? 0.78 : 1);
           const dmg = Math.max(8, Math.round(p.damage * def));
           target.hp -= dmg;
           target.triggerHitFlash();
@@ -1898,7 +1925,9 @@ export class BattleScene extends Phaser.Scene {
           this.spawnSparkBurst(target.x, target.y, 0xffe066, 6);
           if (owner?.isPlayer) {
             soundEngine.playClash(1.2);
-            this.spawnDamageText(target.x, target.y - 22, `-${dmg}`, '#ffe066');
+            if (showDmg) {
+              this.spawnDamageText(target.x, target.y - 22, `-${dmg}`, '#ffe066');
+            }
           }
           if (target.hp <= 0 && target.alive) {
             target.alive = false;
@@ -2533,6 +2562,8 @@ export class BattleScene extends Phaser.Scene {
     this.matchPaused = false;
     this.waitingForTalent = false;
     this.plazaActive = false;
+    this.swordRainTimer = 0;
+    this.finalShowdownActive = false;
     this.plazaLabel.setVisible(false);
     this.centerBagua.setAlpha(0.18).setTint(0xfff2c2);
     this.joystick?.setEnabled(false);

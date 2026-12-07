@@ -388,7 +388,14 @@ export class CultivatorEntity implements CombatantView {
     return null;
   }
 
-  public applyTalent(talent: TalentConfig): void {
+  public applyTalent(talent: TalentConfig): SynergyConfig[] {
+    const activated: SynergyConfig[] = [];
+    const addAndTrack = (q: QualityTier, el: SwordElement) => {
+      const res = this.addSword(q, el);
+      for (const syn of res.newSynergies) {
+        if (!activated.some((a) => a.id === syn.id)) activated.push(syn);
+      }
+    };
     this.talentStacks[talent.id] = (this.talentStacks[talent.id] ?? 0) + 1;
     switch (talent.applyKey) {
       case 'orbitSpeed':
@@ -425,23 +432,23 @@ export class CultivatorEntity implements CombatantView {
         break;
       case 'thunderChain':
         this.baseThunderBonus += talent.value;
-        for (let i = 0; i < 3; i++) this.addSword(2, 'thunder');
+        for (let i = 0; i < 3; i++) addAndTrack(2, 'thunder');
         break;
       case 'iceChill':
         this.baseIceBonus += talent.value;
-        for (let i = 0; i < 3; i++) this.addSword(2, 'ice');
+        for (let i = 0; i < 3; i++) addAndTrack(2, 'ice');
         break;
       case 'fireBurn':
         this.baseFireBonus += talent.value;
-        for (let i = 0; i < 3; i++) this.addSword(2, 'fire');
+        for (let i = 0; i < 3; i++) addAndTrack(2, 'fire');
         break;
       case 'vampireAura':
         this.baseVampireBonus += talent.value;
-        for (let i = 0; i < 2; i++) this.addSword(3, 'vampire');
+        for (let i = 0; i < 2; i++) addAndTrack(3, 'vampire');
         break;
       case 'heavyGuard':
         this.guardCdMult *= 1 - talent.value;
-        for (let i = 0; i < 2; i++) this.addSword(3, 'heavy');
+        for (let i = 0; i < 2; i++) addAndTrack(3, 'heavy');
         break;
       case 'giantKiller':
         this.giantKillerBonus += talent.value;
@@ -458,12 +465,13 @@ export class CultivatorEntity implements CombatantView {
         this.atkMult += 0.12;
         const els: SwordElement[] = ['thunder', 'ice', 'fire', 'vampire', 'heavy'];
         for (let i = 0; i < talent.value; i++) {
-          this.addSword(5, els[Math.floor(Math.random() * els.length)]);
+          addAndTrack(5, els[Math.floor(Math.random() * els.length)]);
         }
         this.formation.refreshStats(this.getStatModifiers());
         break;
       }
     }
+    return activated;
   }
 
   public triggerDash(dirX: number, dirY: number): boolean {

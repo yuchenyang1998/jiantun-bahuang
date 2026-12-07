@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, DIFFICULTIES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import { ACHIEVEMENTS, DIFFICULTIES, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import type {
   AchievementConfig,
   CloudMeta,
@@ -76,10 +76,24 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
     parsed.cloud?.syncCode && /^JT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.cloud.syncCode)
       ? parsed.cloud.syncCode
       : fallback.cloud.syncCode;
+  const unlockedCharacters = Array.from(new Set(['lin_qingxuan', ...(parsed.unlockedCharacters ?? [])]));
+  const selectedCharacterId =
+    parsed.selectedCharacterId && unlockedCharacters.includes(parsed.selectedCharacterId)
+      ? parsed.selectedCharacterId
+      : fallback.selectedCharacterId;
+  const selectedModeId =
+    parsed.selectedModeId && parsed.selectedModeId in GAME_MODES ? parsed.selectedModeId : fallback.selectedModeId;
+  const selectedDifficulty =
+    parsed.selectedDifficulty && parsed.selectedDifficulty in DIFFICULTIES
+      ? parsed.selectedDifficulty
+      : fallback.selectedDifficulty;
 
   return {
     ...fallback,
     ...parsed,
+    selectedCharacterId,
+    selectedModeId,
+    selectedDifficulty,
     metaUpgrades: { ...fallback.metaUpgrades, ...(parsed.metaUpgrades ?? {}) },
     records: {
       survival: { ...fallback.records.survival, ...(parsed.records?.survival ?? {}) },
@@ -91,7 +105,7 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
       alias: parsed.cloud?.alias,
       lastSyncedAt: parsed.cloud?.lastSyncedAt,
     },
-    unlockedCharacters: Array.from(new Set(['lin_qingxuan', ...(parsed.unlockedCharacters ?? [])])),
+    unlockedCharacters,
     discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
     discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
     unlockedAchievements: Array.from(new Set(parsed.unlockedAchievements ?? [])),
