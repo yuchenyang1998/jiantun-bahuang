@@ -182,6 +182,12 @@ export interface ModeRecord {
   gamesPlayed: number;
 }
 
+export interface CloudMeta {
+  syncCode: string;
+  alias?: string;
+  lastSyncedAt?: number;
+}
+
 export interface SaveData {
   version: number;
   spiritStones: number;
@@ -197,6 +203,7 @@ export interface SaveData {
   totalSwordsDevoured: number;
   highestRealmIndex: number;
   settings: PlayerSettings;
+  cloud: CloudMeta;
 }
 
 export interface MinimapSnapshot {

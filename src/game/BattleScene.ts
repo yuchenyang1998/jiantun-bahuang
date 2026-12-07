@@ -7,6 +7,7 @@ import { getNextRealmProgress, REALMS } from '../config/realms';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
 import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
+import { cloudSaveService } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
 import type { GameModeId, HudSnapshot, MatchSummary, QualityTier, SwordElement } from '../types';
 import { AIController, type GroundLootView } from './AIController';
@@ -2162,6 +2163,7 @@ export class BattleScene extends Phaser.Scene {
       survivalSec: this.elapsedSec,
       realmIndex: this.player.realmIndex,
     });
+    void cloudSaveService.syncUp(true);
 
     soundEngine.setBgm('lobby');
     if (victory) {

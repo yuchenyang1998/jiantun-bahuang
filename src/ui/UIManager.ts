@@ -5,6 +5,7 @@ import { QUALITIES } from '../config/qualities';
 import { SWORD_TYPE_LIST } from '../config/swordTypes';
 import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload, type ToastEventPayload } from '../game/GameBridge';
 import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
+import { cloudSaveService } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
 import type { GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
@@ -17,6 +18,8 @@ export class UIManager {
   private screen: ScreenState = 'home';
   private modal: ModalState = 'none';
   private codexTab: 'swords' | 'records' = 'swords';
+  private cloudTab: 'restore' | 'bind' = 'restore';
+  private cloudFeedback: { ok: boolean; text: string } | null = null;
 
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
@@ -61,6 +64,11 @@ export class UIManager {
   constructor(root: HTMLElement) {
     this.root = root;
     this.bindBridge();
+    cloudSaveService.subscribe(() => {
+      if (this.screen === 'home' && (this.modal === 'none' || this.modal === 'settings')) {
+        this.render();
+      }
+    });
     this.render();
   }
 
@@ -823,7 +831,9 @@ export class UIManager {
     }
 
     if (this.modal === 'settings' || this.modal === 'pause') {
-      const s = saveManager.get().settings;
+      const save = saveManager.get();
+      const s = save.settings;
+      const cloud = save.cloud;
       const isPause = this.modal === 'pause';
       const gfxLabels: Record<GraphicsQuality, string> = {
         auto: '自动适配',
@@ -831,39 +841,103 @@ export class UIManager {
         medium: '流畅',
         low: '省电',
       };
+      const syncBusy = cloudSaveService.isSyncing();
+      const syncStatusText = syncBusy
+        ? '同步中…'
+        : cloud.lastSyncedAt
+          ? `已同步 ${new Date(cloud.lastSyncedAt).toTimeString().slice(0, 5)}`
+          : '仅本地存档';
+
+      const cloudSectionHtml = isPause
+        ? ''
+        : `
+          <div class="cloud-card">
+            <div class="cloud-head">
+              <span class="cloud-title">
+                云端存档
+                ${cloud.alias ? `<span class="cloud-alias-badge">${cloud.alias}</span>` : ''}
+              </span>
+              <span class="cloud-status ${cloud.lastSyncedAt ? 'synced' : ''}">${syncStatusText}</span>
+            </div>
+
+            <div class="cloud-code-row">
+              <div class="cloud-code-box">${cloud.syncCode}</div>
+              <button class="mini-btn secondary" style="padding:7px 10px;" data-action="cloud-copy">复制</button>
+              <button class="mini-btn" style="padding:7px 11px;" data-action="cloud-sync" ${syncBusy ? 'disabled' : ''}>同步</button>
+            </div>
+
+            <div class="cloud-subtabs">
+              <button class="cloud-subtab ${this.cloudTab === 'restore' ? 'active' : ''}" data-action="cloud-tab" data-tab="restore">换机找回</button>
+              <button class="cloud-subtab ${this.cloudTab === 'bind' ? 'active' : ''}" data-action="cloud-tab" data-tab="bind">${cloud.alias ? '修改道号' : '绑定道号'}</button>
+            </div>
+
+            ${
+              this.cloudTab === 'restore'
+                ? `
+                  <div class="cloud-form-row">
+                    <input id="cloud-restore-code" class="cloud-input" type="text" placeholder="输入仙缘码（如 JT-XXXX-XXXX）" maxlength="16" />
+                    <button class="mini-btn secondary" style="padding:7px 12px;" data-action="cloud-restore-code" ${syncBusy ? 'disabled' : ''}>恢复</button>
+                  </div>
+                  <div class="cloud-divider">或使用已绑定的道号与口令找回</div>
+                  <div class="cloud-form-grid">
+                    <input id="cloud-login-alias" class="cloud-input" type="text" placeholder="道号" maxlength="12" />
+                    <input id="cloud-login-pass" class="cloud-input" type="password" placeholder="口令" maxlength="24" />
+                  </div>
+                  <button class="mini-btn secondary" style="width:100%;" data-action="cloud-login" ${syncBusy ? 'disabled' : ''}>道号找回存档</button>
+                `
+                : `
+                  <div class="cloud-form-grid">
+                    <input id="cloud-bind-alias" class="cloud-input" type="text" placeholder="道号（2~12字）" maxlength="12" value="${cloud.alias ?? ''}" />
+                    <input id="cloud-bind-pass" class="cloud-input" type="password" placeholder="口令（4位以上）" maxlength="24" />
+                  </div>
+                  <button class="mini-btn" style="width:100%;" data-action="cloud-bind" ${syncBusy ? 'disabled' : ''}>绑定道号并上传</button>
+                `
+            }
+
+            ${
+              this.cloudFeedback
+                ? `<div class="cloud-msg ${this.cloudFeedback.ok ? 'ok' : 'err'}">${this.cloudFeedback.text}</div>`
+                : ''
+            }
+          </div>
+        `;
+
       const inner = `
         <div class="panel-header">
           <h2 class="panel-title">${isPause ? '战局暂停' : '仙府设置'}</h2>
           <button class="close-btn" data-action="${isPause ? 'resume-battle' : 'close-modal'}" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
         </div>
 
-        <div class="setting-row">
-          <span>背景音乐</span>
-          <button class="ui-switch ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music" role="switch" aria-checked="${s.musicEnabled}"><span class="ui-switch-knob"></span></button>
-        </div>
-        <div class="setting-row">
-          <span>战斗音效</span>
-          <button class="ui-switch ${s.soundEnabled ? 'on' : ''}" data-action="toggle-sound" role="switch" aria-checked="${s.soundEnabled}"><span class="ui-switch-knob"></span></button>
-        </div>
-        <div class="setting-row">
-          <span>中文配音</span>
-          <button class="ui-switch ${s.voiceEnabled ? 'on' : ''}" data-action="toggle-voice" role="switch" aria-checked="${s.voiceEnabled}"><span class="ui-switch-knob"></span></button>
-        </div>
-        <div class="setting-row">
-          <span>震动反馈</span>
-          <button class="ui-switch ${s.vibration ? 'on' : ''}" data-action="toggle-vibration" role="switch" aria-checked="${s.vibration}"><span class="ui-switch-knob"></span></button>
-        </div>
-        <div class="setting-row">
-          <span>画质</span>
-          <button class="toggle-chip on" data-action="cycle-graphics">${gfxLabels[s.graphics]}</button>
-        </div>
-        <div class="setting-row">
-          <span>摇杆</span>
-          <button class="toggle-chip on" data-action="toggle-joystick">${s.joystickMode === 'floating' ? '浮动' : '固定'}</button>
-        </div>
-        <div class="setting-row" style="border-bottom:none;">
-          <span>伤害数字</span>
-          <button class="ui-switch ${s.showDamageNumbers ? 'on' : ''}" data-action="toggle-dmg" role="switch" aria-checked="${s.showDamageNumbers}"><span class="ui-switch-knob"></span></button>
+        <div class="sheet-scroll">
+          <div class="setting-row">
+            <span>背景音乐</span>
+            <button class="ui-switch ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music" role="switch" aria-checked="${s.musicEnabled}"><span class="ui-switch-knob"></span></button>
+          </div>
+          <div class="setting-row">
+            <span>战斗音效</span>
+            <button class="ui-switch ${s.soundEnabled ? 'on' : ''}" data-action="toggle-sound" role="switch" aria-checked="${s.soundEnabled}"><span class="ui-switch-knob"></span></button>
+          </div>
+          <div class="setting-row">
+            <span>中文配音</span>
+            <button class="ui-switch ${s.voiceEnabled ? 'on' : ''}" data-action="toggle-voice" role="switch" aria-checked="${s.voiceEnabled}"><span class="ui-switch-knob"></span></button>
+          </div>
+          <div class="setting-row">
+            <span>震动反馈</span>
+            <button class="ui-switch ${s.vibration ? 'on' : ''}" data-action="toggle-vibration" role="switch" aria-checked="${s.vibration}"><span class="ui-switch-knob"></span></button>
+          </div>
+          <div class="setting-row">
+            <span>画质</span>
+            <button class="toggle-chip on" data-action="cycle-graphics">${gfxLabels[s.graphics]}</button>
+          </div>
+          <div class="setting-row">
+            <span>摇杆</span>
+            <button class="toggle-chip on" data-action="toggle-joystick">${s.joystickMode === 'floating' ? '浮动' : '固定'}</button>
+          </div>
+          <div class="setting-row" style="border-bottom:none;">
+            <span>伤害数字</span>
+            <button class="ui-switch ${s.showDamageNumbers ? 'on' : ''}" data-action="toggle-dmg" role="switch" aria-checked="${s.showDamageNumbers}"><span class="ui-switch-knob"></span></button>
+          </div>
+          ${cloudSectionHtml}
         </div>
 
         ${
@@ -959,9 +1033,76 @@ export class UIManager {
             break;
           case 'open-settings':
             soundEngine.playUiClick();
+            this.cloudFeedback = null;
             this.modal = 'settings';
             this.render();
             break;
+          case 'cloud-tab':
+            soundEngine.playUiClick();
+            this.cloudTab = el.dataset.tab === 'bind' ? 'bind' : 'restore';
+            this.cloudFeedback = null;
+            this.render();
+            break;
+          case 'cloud-copy': {
+            soundEngine.playUiClick();
+            const code = saveManager.get().cloud.syncCode;
+            if (navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(code).then(
+                () => {
+                  this.cloudFeedback = { ok: true, text: `已复制仙缘码：${code}` };
+                  this.render();
+                },
+                () => {
+                  this.cloudFeedback = { ok: true, text: `请手动长按复制：${code}` };
+                  this.render();
+                }
+              );
+            } else {
+              this.cloudFeedback = { ok: true, text: `请手动长按复制：${code}` };
+              this.render();
+            }
+            break;
+          }
+          case 'cloud-sync':
+            soundEngine.playUiClick();
+            void cloudSaveService.syncUp(false).then((res) => {
+              this.cloudFeedback = { ok: res.ok, text: res.message };
+              this.render();
+            });
+            break;
+          case 'cloud-restore-code': {
+            soundEngine.playUiClick();
+            const codeInput = this.root.querySelector<HTMLInputElement>('#cloud-restore-code');
+            const val = codeInput?.value ?? '';
+            void cloudSaveService.restoreByCode(val).then((res) => {
+              this.cloudFeedback = { ok: res.ok, text: res.message };
+              if (res.ok) soundEngine.playSynthesis();
+              this.render();
+            });
+            break;
+          }
+          case 'cloud-bind': {
+            soundEngine.playUiClick();
+            const aliasInput = this.root.querySelector<HTMLInputElement>('#cloud-bind-alias');
+            const passInput = this.root.querySelector<HTMLInputElement>('#cloud-bind-pass');
+            void cloudSaveService.bindAlias(aliasInput?.value ?? '', passInput?.value ?? '').then((res) => {
+              this.cloudFeedback = { ok: res.ok, text: res.message };
+              if (res.ok) soundEngine.playSynthesis();
+              this.render();
+            });
+            break;
+          }
+          case 'cloud-login': {
+            soundEngine.playUiClick();
+            const aliasInput = this.root.querySelector<HTMLInputElement>('#cloud-login-alias');
+            const passInput = this.root.querySelector<HTMLInputElement>('#cloud-login-pass');
+            void cloudSaveService.loginByAlias(aliasInput?.value ?? '', passInput?.value ?? '').then((res) => {
+              this.cloudFeedback = { ok: res.ok, text: res.message };
+              if (res.ok) soundEngine.playSynthesis();
+              this.render();
+            });
+            break;
+          }
           case 'close-modal':
             soundEngine.playUiClick();
             if (this.modal === 'characters') {
@@ -993,6 +1134,7 @@ export class UIManager {
               saveManager.selectCharacter(el.dataset.id);
               gameBridge.emit('previewCharacter', el.dataset.id);
               soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
+              void cloudSaveService.syncUp(true);
             }
             this.render();
             break;
@@ -1003,6 +1145,7 @@ export class UIManager {
               soundEngine.playBreakthrough();
               gameBridge.emit('previewCharacter', ch.id);
               soundEngine.playVoice(`char_${ch.id}` as VoiceId, 4, 0);
+              void cloudSaveService.syncUp(true);
               this.render();
             }
             break;
@@ -1011,6 +1154,7 @@ export class UIManager {
             const id = el.dataset.id as Parameters<typeof saveManager.buyMetaUpgrade>[0];
             if (id && saveManager.buyMetaUpgrade(id)) {
               soundEngine.playSynthesis();
+              void cloudSaveService.syncUp(true);
               this.render();
             }
             break;

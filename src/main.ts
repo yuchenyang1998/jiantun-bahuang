@@ -3,6 +3,7 @@ import './styles/main.css';
 import { soundEngine } from './audio/SoundEngine';
 import { BattleScene } from './game/BattleScene';
 import { gameBridge } from './game/GameBridge';
+import { cloudSaveService } from './storage/CloudSaveService';
 import { UIManager } from './ui/UIManager';
 
 function bootstrap(): void {
@@ -30,6 +31,7 @@ function bootstrap(): void {
 
   new Phaser.Game(config);
   new UIManager(uiRoot);
+  void cloudSaveService.pullIfNewer();
 
   // Unlock Web Audio & start serene Guofeng lobby BGM on first user interaction
   soundEngine.setBgm('lobby');

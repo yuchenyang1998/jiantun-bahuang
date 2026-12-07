@@ -1,6 +1,7 @@
 import { ACHIEVEMENTS, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import type {
   AchievementConfig,
+  CloudMeta,
   GameModeId,
   MetaUpgradeConfig,
   PlayerSettings,
@@ -10,6 +11,23 @@ import type {
 } from '../types';
 
 const STORAGE_KEY = 'jiantun_bahuang_save_v1';
+const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateSyncCode(): string {
+  const chars: string[] = [];
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const buf = new Uint8Array(8);
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < 8; i++) {
+      chars.push(SYNC_ALPHABET[buf[i] % SYNC_ALPHABET.length]);
+    }
+  } else {
+    for (let i = 0; i < 8; i++) {
+      chars.push(SYNC_ALPHABET[Math.floor(Math.random() * SYNC_ALPHABET.length)]);
+    }
+  }
+  return `JT-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`;
+}
 
 export function createDefaultSave(): SaveData {
   return {
@@ -45,6 +63,36 @@ export function createDefaultSave(): SaveData {
       joystickMode: 'floating',
       showDamageNumbers: true,
     },
+    cloud: {
+      syncCode: generateSyncCode(),
+    },
+  };
+}
+
+function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveData {
+  const syncCode =
+    parsed.cloud?.syncCode && /^JT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.cloud.syncCode)
+      ? parsed.cloud.syncCode
+      : fallback.cloud.syncCode;
+
+  return {
+    ...fallback,
+    ...parsed,
+    metaUpgrades: { ...fallback.metaUpgrades, ...(parsed.metaUpgrades ?? {}) },
+    records: {
+      survival: { ...fallback.records.survival, ...(parsed.records?.survival ?? {}) },
+      endless: { ...fallback.records.endless, ...(parsed.records?.endless ?? {}) },
+    },
+    settings: { ...fallback.settings, ...(parsed.settings ?? {}) },
+    cloud: {
+      syncCode,
+      alias: parsed.cloud?.alias,
+      lastSyncedAt: parsed.cloud?.lastSyncedAt,
+    },
+    unlockedCharacters: Array.from(new Set(['lin_qingxuan', ...(parsed.unlockedCharacters ?? [])])),
+    discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
+    discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
+    unlockedAchievements: Array.from(new Set(parsed.unlockedAchievements ?? [])),
   };
 }
 
@@ -62,20 +110,7 @@ class SaveManagerImpl {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as Partial<SaveData>;
-      return {
-        ...fallback,
-        ...parsed,
-        metaUpgrades: { ...fallback.metaUpgrades, ...(parsed.metaUpgrades ?? {}) },
-        records: {
-          survival: { ...fallback.records.survival, ...(parsed.records?.survival ?? {}) },
-          endless: { ...fallback.records.endless, ...(parsed.records?.endless ?? {}) },
-        },
-        settings: { ...fallback.settings, ...(parsed.settings ?? {}) },
-        unlockedCharacters: Array.from(new Set(['lin_qingxuan', ...(parsed.unlockedCharacters ?? [])])),
-        discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
-        discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
-        unlockedAchievements: Array.from(new Set(parsed.unlockedAchievements ?? [])),
-      };
+      return normalizeSaveData(parsed, fallback);
     } catch {
       return fallback;
     }
@@ -93,6 +128,22 @@ class SaveManagerImpl {
     } catch {
       // Ignore quota / private mode errors gracefully
     }
+  }
+
+  public updateCloudMeta(patch: Partial<CloudMeta>): void {
+    this.data.cloud = { ...this.data.cloud, ...patch };
+    this.save();
+  }
+
+  public replaceFromCloud(rawSave: Partial<SaveData>, cloudMeta: CloudMeta): void {
+    const fallback = createDefaultSave();
+    const localSettings = { ...this.data.settings };
+    const normalized = normalizeSaveData(rawSave, fallback);
+    normalized.cloud = { ...cloudMeta };
+    // Preserve current device's audio/graphics preference while restoring all progression
+    normalized.settings = { ...normalized.settings, ...localSettings };
+    this.data = normalized;
+    this.save();
   }
 
   public selectCharacter(characterId: string): void {
