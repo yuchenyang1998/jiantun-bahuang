@@ -53,15 +53,16 @@ export class VirtualJoystick {
       .setVisible(false);
 
     if (scene.input.keyboard) {
+      // enableCapture = false so W/A/S/D and arrow keys remain usable inside HTML inputs
       this.keys = {
-        up: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP),
-        down: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN),
-        left: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
-        right: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
-        w: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-        a: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
-        s: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
-        d: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
+        up: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP, false),
+        down: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN, false),
+        left: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT, false),
+        right: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT, false),
+        w: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W, false),
+        a: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A, false),
+        s: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S, false),
+        d: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D, false),
       };
     }
 
@@ -144,7 +145,8 @@ export class VirtualJoystick {
     if (this.active) {
       return { x: this.x, y: this.y };
     }
-    if (this.keys) {
+    const activeTag = document.activeElement?.tagName;
+    if (this.keys && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
       let kx = 0;
       let ky = 0;
       if (this.keys.left.isDown || this.keys.a.isDown) kx -= 1;

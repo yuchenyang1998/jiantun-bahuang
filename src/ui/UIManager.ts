@@ -13,6 +13,15 @@ import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 type ScreenState = 'home' | 'battle' | 'result';
 type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough' | 'leaderboard';
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class UIManager {
   private readonly root: HTMLElement;
   private screen: ScreenState = 'home';
@@ -20,6 +29,7 @@ export class UIManager {
   private codexTab: 'swords' | 'records' = 'swords';
   private cloudTab: 'restore' | 'bind' = 'restore';
   private cloudFeedback: { ok: boolean; text: string } | null = null;
+  private cloudDraft = { restoreCode: '', loginAlias: '', bindAlias: '' };
 
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
@@ -30,6 +40,7 @@ export class UIManager {
   private prevBurstCooling = false;
   private prevShieldCooling = false;
   private showFtueHint = false;
+  private cleanupFtue: (() => void) | null = null;
   private streakClearTimer: number | null = null;
   private toasts: Array<{ id: number; payload: ToastEventPayload }> = [];
   private nextToastId = 1;
@@ -65,6 +76,8 @@ export class UIManager {
     this.root = root;
     this.bindBridge();
     cloudSaveService.subscribe(() => {
+      const focusedTag = document.activeElement?.tagName;
+      if (focusedTag === 'INPUT' || focusedTag === 'TEXTAREA') return;
       if (this.screen === 'home' && (this.modal === 'none' || this.modal === 'settings')) {
         this.render();
       }
@@ -111,6 +124,7 @@ export class UIManager {
     });
 
     gameBridge.on('matchEnd', (summary) => {
+      this.clearFtueHint();
       this.latestSummary = summary;
       this.screen = 'result';
       this.modal = 'none';
@@ -118,9 +132,19 @@ export class UIManager {
     });
   }
 
+  private clearFtueHint(): void {
+    this.showFtueHint = false;
+    if (this.cleanupFtue) {
+      this.cleanupFtue();
+      this.cleanupFtue = null;
+    }
+    this.root.querySelector('#hud-ftue')?.remove();
+  }
+
   public startBattle(): void {
     soundEngine.unlock();
     soundEngine.playUiClick();
+    this.clearFtueHint();
     const save = saveManager.get();
     this.screen = 'battle';
     this.modal = 'none';
@@ -133,15 +157,22 @@ export class UIManager {
     this.showFtueHint = totalGames === 0;
     this.render();
     if (this.showFtueHint) {
+      let timerId: number | null = null;
       const dismiss = () => {
-        this.showFtueHint = false;
-        this.root.querySelector('#hud-ftue')?.remove();
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
         window.removeEventListener('pointerdown', dismiss);
         window.removeEventListener('keydown', dismiss);
+        this.showFtueHint = false;
+        this.cleanupFtue = null;
+        this.root.querySelector('#hud-ftue')?.remove();
       };
       window.addEventListener('pointerdown', dismiss, { once: true });
       window.addEventListener('keydown', dismiss, { once: true });
-      window.setTimeout(dismiss, 3900);
+      timerId = window.setTimeout(dismiss, 3900);
+      this.cleanupFtue = dismiss;
     }
     gameBridge.emit('startMatch', {
       mode: save.selectedModeId,
@@ -431,7 +462,7 @@ export class UIManager {
     const subtitle = r.victory
       ? '本场第一名'
       : r.killerName
-        ? `第 ${r.rank} 名 · 败于 ${r.killerName}`
+        ? `第 ${r.rank} 名 · 败于 ${escapeHtml(r.killerName)}`
         : `第 ${r.rank} 名`;
 
     return `
@@ -848,6 +879,12 @@ export class UIManager {
           ? `已同步 ${new Date(cloud.lastSyncedAt).toTimeString().slice(0, 5)}`
           : '仅本地存档';
 
+      const safeAlias = cloud.alias ? escapeHtml(cloud.alias) : '';
+      const safeBindDraft = escapeHtml(this.cloudDraft.bindAlias || cloud.alias || '');
+      const safeRestoreDraft = escapeHtml(this.cloudDraft.restoreCode);
+      const safeLoginDraft = escapeHtml(this.cloudDraft.loginAlias);
+      const safeFeedback = this.cloudFeedback ? escapeHtml(this.cloudFeedback.text) : '';
+
       const cloudSectionHtml = isPause
         ? ''
         : `
@@ -855,39 +892,39 @@ export class UIManager {
             <div class="cloud-head">
               <span class="cloud-title">
                 云端存档
-                ${cloud.alias ? `<span class="cloud-alias-badge">${cloud.alias}</span>` : ''}
+                ${safeAlias ? `<span class="cloud-alias-badge">${safeAlias}</span>` : ''}
               </span>
               <span class="cloud-status ${cloud.lastSyncedAt ? 'synced' : ''}">${syncStatusText}</span>
             </div>
 
             <div class="cloud-code-row">
-              <div class="cloud-code-box">${cloud.syncCode}</div>
+              <div class="cloud-code-box">${escapeHtml(cloud.syncCode)}</div>
               <button class="mini-btn secondary" style="padding:7px 10px;" data-action="cloud-copy">复制</button>
               <button class="mini-btn" style="padding:7px 11px;" data-action="cloud-sync" ${syncBusy ? 'disabled' : ''}>同步</button>
             </div>
 
             <div class="cloud-subtabs">
               <button class="cloud-subtab ${this.cloudTab === 'restore' ? 'active' : ''}" data-action="cloud-tab" data-tab="restore">换机找回</button>
-              <button class="cloud-subtab ${this.cloudTab === 'bind' ? 'active' : ''}" data-action="cloud-tab" data-tab="bind">${cloud.alias ? '修改道号' : '绑定道号'}</button>
+              <button class="cloud-subtab ${this.cloudTab === 'bind' ? 'active' : ''}" data-action="cloud-tab" data-tab="bind">${safeAlias ? '修改道号' : '绑定道号'}</button>
             </div>
 
             ${
               this.cloudTab === 'restore'
                 ? `
                   <div class="cloud-form-row">
-                    <input id="cloud-restore-code" class="cloud-input" type="text" placeholder="输入仙缘码（如 JT-XXXX-XXXX）" maxlength="16" />
+                    <input id="cloud-restore-code" class="cloud-input" type="text" placeholder="输入仙缘码（如 JT-XXXX-XXXX）" maxlength="16" value="${safeRestoreDraft}" />
                     <button class="mini-btn secondary" style="padding:7px 12px;" data-action="cloud-restore-code" ${syncBusy ? 'disabled' : ''}>恢复</button>
                   </div>
                   <div class="cloud-divider">或使用已绑定的道号与口令找回</div>
                   <div class="cloud-form-grid">
-                    <input id="cloud-login-alias" class="cloud-input" type="text" placeholder="道号" maxlength="12" />
+                    <input id="cloud-login-alias" class="cloud-input" type="text" placeholder="道号" maxlength="12" value="${safeLoginDraft}" />
                     <input id="cloud-login-pass" class="cloud-input" type="password" placeholder="口令" maxlength="24" />
                   </div>
                   <button class="mini-btn secondary" style="width:100%;" data-action="cloud-login" ${syncBusy ? 'disabled' : ''}>道号找回存档</button>
                 `
                 : `
                   <div class="cloud-form-grid">
-                    <input id="cloud-bind-alias" class="cloud-input" type="text" placeholder="道号（2~12字）" maxlength="12" value="${cloud.alias ?? ''}" />
+                    <input id="cloud-bind-alias" class="cloud-input" type="text" placeholder="道号（2~12字）" maxlength="12" value="${safeBindDraft}" />
                     <input id="cloud-bind-pass" class="cloud-input" type="password" placeholder="口令（4位以上）" maxlength="24" />
                   </div>
                   <button class="mini-btn" style="width:100%;" data-action="cloud-bind" ${syncBusy ? 'disabled' : ''}>绑定道号并上传</button>
@@ -896,7 +933,7 @@ export class UIManager {
 
             ${
               this.cloudFeedback
-                ? `<div class="cloud-msg ${this.cloudFeedback.ok ? 'ok' : 'err'}">${this.cloudFeedback.text}</div>`
+                ? `<div class="cloud-msg ${this.cloudFeedback.ok ? 'ok' : 'err'}">${safeFeedback}</div>`
                 : ''
             }
           </div>
@@ -1074,9 +1111,13 @@ export class UIManager {
             soundEngine.playUiClick();
             const codeInput = this.root.querySelector<HTMLInputElement>('#cloud-restore-code');
             const val = codeInput?.value ?? '';
+            this.cloudDraft.restoreCode = val;
             void cloudSaveService.restoreByCode(val).then((res) => {
               this.cloudFeedback = { ok: res.ok, text: res.message };
-              if (res.ok) soundEngine.playSynthesis();
+              if (res.ok) {
+                this.cloudDraft.restoreCode = '';
+                soundEngine.playSynthesis();
+              }
               this.render();
             });
             break;
@@ -1085,9 +1126,14 @@ export class UIManager {
             soundEngine.playUiClick();
             const aliasInput = this.root.querySelector<HTMLInputElement>('#cloud-bind-alias');
             const passInput = this.root.querySelector<HTMLInputElement>('#cloud-bind-pass');
-            void cloudSaveService.bindAlias(aliasInput?.value ?? '', passInput?.value ?? '').then((res) => {
+            const aliasVal = aliasInput?.value ?? '';
+            this.cloudDraft.bindAlias = aliasVal;
+            void cloudSaveService.bindAlias(aliasVal, passInput?.value ?? '').then((res) => {
               this.cloudFeedback = { ok: res.ok, text: res.message };
-              if (res.ok) soundEngine.playSynthesis();
+              if (res.ok) {
+                this.cloudDraft.bindAlias = '';
+                soundEngine.playSynthesis();
+              }
               this.render();
             });
             break;
@@ -1096,9 +1142,14 @@ export class UIManager {
             soundEngine.playUiClick();
             const aliasInput = this.root.querySelector<HTMLInputElement>('#cloud-login-alias');
             const passInput = this.root.querySelector<HTMLInputElement>('#cloud-login-pass');
-            void cloudSaveService.loginByAlias(aliasInput?.value ?? '', passInput?.value ?? '').then((res) => {
+            const aliasVal = aliasInput?.value ?? '';
+            this.cloudDraft.loginAlias = aliasVal;
+            void cloudSaveService.loginByAlias(aliasVal, passInput?.value ?? '').then((res) => {
               this.cloudFeedback = { ok: res.ok, text: res.message };
-              if (res.ok) soundEngine.playSynthesis();
+              if (res.ok) {
+                this.cloudDraft.loginAlias = '';
+                soundEngine.playSynthesis();
+              }
               this.render();
             });
             break;
@@ -1186,6 +1237,7 @@ export class UIManager {
           case 'quit-to-home':
           case 'return-home':
             soundEngine.playUiClick();
+            this.clearFtueHint();
             gameBridge.emit('quitMatch');
             this.screen = 'home';
             this.modal = 'none';
@@ -1651,7 +1703,7 @@ export class UIManager {
       .map(
         (t) => `
         <div class="toast-item" style="border-color:${t.payload.accent ?? '#f4cf73'}; color:${t.payload.accent ?? '#fff5d6'};">
-          ${t.payload.text}${t.payload.subtext ? ` <span style="color:#eef7f9;font-weight:500;">· ${t.payload.subtext}</span>` : ''}
+          ${escapeHtml(t.payload.text)}${t.payload.subtext ? ` <span style="color:#eef7f9;font-weight:500;">· ${escapeHtml(t.payload.subtext)}</span>` : ''}
         </div>
       `
       )

@@ -10,6 +10,7 @@ export interface CloudActionResult {
 
 class CloudSaveServiceImpl {
   private syncing = false;
+  private pendingSilentSync = false;
   private listeners = new Set<() => void>();
 
   public isSyncing(): boolean {
@@ -26,8 +27,14 @@ class CloudSaveServiceImpl {
   }
 
   public async syncUp(silent = true): Promise<CloudActionResult> {
-    if (this.syncing) return { ok: false, message: '正在同步中…' };
+    if (this.syncing) {
+      if (silent) {
+        this.pendingSilentSync = true;
+      }
+      return { ok: false, message: '正在同步中…' };
+    }
     this.syncing = true;
+    this.pendingSilentSync = false;
     this.notify();
 
     try {
@@ -55,7 +62,7 @@ class CloudSaveServiceImpl {
           ok: false,
           offline,
           message: offline
-            ? '云端尚未启用（请先在 Cloudflare Pages 绑定 D1 数据库）'
+            ? '云端尚未启用（请先在 Cloudflare Workers 绑定 D1 数据库）'
             : (data?.message ?? '云端同步失败'),
         };
       }
@@ -74,6 +81,10 @@ class CloudSaveServiceImpl {
     } finally {
       this.syncing = false;
       this.notify();
+      if (this.pendingSilentSync) {
+        this.pendingSilentSync = false;
+        void this.syncUp(true);
+      }
     }
   }
 

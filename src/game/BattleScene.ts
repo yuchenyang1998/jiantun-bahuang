@@ -249,9 +249,19 @@ export class BattleScene extends Phaser.Scene {
 
     // Desktop keyboard skill shortcuts (Space=Dash, E=Burst, Q=Shield)
     if (this.input.keyboard) {
-      this.input.keyboard.on('keydown-SPACE', () => this.handlePlayerDash());
-      this.input.keyboard.on('keydown-E', () => this.handlePlayerBurst());
-      this.input.keyboard.on('keydown-Q', () => this.handlePlayerShield());
+      const isTyping = () => {
+        const tag = document.activeElement?.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA';
+      };
+      this.input.keyboard.on('keydown-SPACE', () => {
+        if (!isTyping()) this.handlePlayerDash();
+      });
+      this.input.keyboard.on('keydown-E', () => {
+        if (!isTyping()) this.handlePlayerBurst();
+      });
+      this.input.keyboard.on('keydown-Q', () => {
+        if (!isTyping()) this.handlePlayerShield();
+      });
     }
 
     // Bridge subscriptions
@@ -281,6 +291,7 @@ export class BattleScene extends Phaser.Scene {
   private clearWorld(): void {
     for (const c of this.cultivators) c.destroy();
     this.cultivators = [];
+    this.aiController.clear();
     this.player = null;
 
     for (const g of this.groundSwords) {
@@ -2147,6 +2158,9 @@ export class BattleScene extends Phaser.Scene {
     this.matchRunning = false;
     this.matchPaused = false;
     this.waitingForTalent = false;
+    this.plazaActive = false;
+    this.plazaLabel.setVisible(false);
+    this.centerBagua.setAlpha(0.18).setTint(0xfff2c2);
     this.joystick?.setEnabled(false);
 
     const alive = this.cultivators.filter((c) => c.alive);

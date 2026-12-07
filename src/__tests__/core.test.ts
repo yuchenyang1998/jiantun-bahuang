@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeAlias, normalizeSyncCode, timingSafeEqual, validateSaveObject } from '../../functions/api/_shared';
 import { getRealmByPower } from '../config/realms';
 import { rollTalentChoices } from '../config/talents';
 import { resolvePairCombat, type CombatantView, type CombatStepResult } from '../game/CombatResolver';
@@ -154,5 +155,36 @@ describe('SpatialGrid & Progression', () => {
     const picks = rollTalentChoices({}, 3, 2);
     expect(picks.length).toBe(3);
     expect(new Set(picks.map((p) => p.id)).size).toBe(3);
+  });
+});
+
+describe('Cloud Save Validation & Security', () => {
+  it('normalizes valid sync codes and rejects malformed inputs', () => {
+    expect(normalizeSyncCode('jt-ab12-cd34')).toBe('JT-AB12-CD34');
+    expect(normalizeSyncCode('AB12CD34')).toBe('JT-AB12-CD34');
+    expect(normalizeSyncCode('invalid')).toBeNull();
+  });
+
+  it('allows clean aliases and rejects XSS / HTML characters', () => {
+    expect(normalizeAlias('青玄剑客_01')?.display).toBe('青玄剑客_01');
+    expect(normalizeAlias('a"><svg>')).toBeNull();
+    expect(normalizeAlias('<script>')).toBeNull();
+    expect(normalizeAlias('a')).toBeNull();
+  });
+
+  it('rejects negative, NaN, or infinite save values and compares hashes safely', () => {
+    expect(
+      validateSaveObject({
+        version: 1,
+        spiritStones: 120,
+        totalKills: 5,
+        records: { survival: { bestPower: 800, wins: 1 }, endless: { bestPower: 1200 } },
+      })?.bestPower
+    ).toBe(1200);
+    expect(validateSaveObject({ version: 1, spiritStones: -10 })).toBeNull();
+    expect(validateSaveObject({ version: 1, spiritStones: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(timingSafeEqual('abcdef', 'abcdef')).toBe(true);
+    expect(timingSafeEqual('abcdef', 'abcdeg')).toBe(false);
+    expect(timingSafeEqual('abc', 'abcd')).toBe(false);
   });
 });

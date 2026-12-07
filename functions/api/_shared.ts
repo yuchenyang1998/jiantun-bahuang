@@ -83,7 +83,7 @@ export function normalizeSyncCode(raw: unknown): string | null {
 export function normalizeAlias(raw: unknown): { display: string; key: string } | null {
   if (typeof raw !== 'string') return null;
   const display = raw.trim().replace(/\s+/g, '');
-  if (display.length < 2 || display.length > 12) return null;
+  if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,12}$/.test(display)) return null;
   return { display, key: display.toLowerCase() };
 }
 
@@ -106,6 +106,15 @@ export async function hashPasscode(passcode: string, salt: string): Promise<stri
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 export interface ValidatedSavePayload {
   saveJson: string;
   bestPower: number;
@@ -113,10 +122,21 @@ export interface ValidatedSavePayload {
   totalKills: number;
 }
 
+function toSafeNonNegInt(val: unknown, max = 1_000_000_000): number | null {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n) || n < 0 || n > max) return null;
+  return Math.floor(n);
+}
+
 export function validateSaveObject(raw: unknown): ValidatedSavePayload | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  if (typeof obj.version !== 'number' || typeof obj.spiritStones !== 'number') return null;
+  if (typeof obj.version !== 'number' || !Number.isInteger(obj.version) || obj.version < 1 || obj.version > 100) {
+    return null;
+  }
+  if (typeof obj.spiritStones !== 'number' || toSafeNonNegInt(obj.spiritStones) === null) {
+    return null;
+  }
 
   const saveJson = JSON.stringify(obj);
   if (saveJson.length > 32_768) return null;
@@ -124,9 +144,18 @@ export function validateSaveObject(raw: unknown): ValidatedSavePayload | null {
   const records = (obj.records ?? {}) as Record<string, Record<string, unknown>>;
   const surv = records.survival ?? {};
   const endl = records.endless ?? {};
-  const bestPower = Math.max(Number(surv.bestPower ?? 0) || 0, Number(endl.bestPower ?? 0) || 0);
-  const totalWins = Number(surv.wins ?? 0) || 0;
-  const totalKills = Number(obj.totalKills ?? 0) || 0;
+  const survPower = toSafeNonNegInt(surv.bestPower);
+  const endlPower = toSafeNonNegInt(endl.bestPower);
+  const totalWins = toSafeNonNegInt(surv.wins);
+  const totalKills = toSafeNonNegInt(obj.totalKills);
+  if (survPower === null || endlPower === null || totalWins === null || totalKills === null) {
+    return null;
+  }
 
-  return { saveJson, bestPower, totalWins, totalKills };
+  return {
+    saveJson,
+    bestPower: Math.max(survPower, endlPower),
+    totalWins,
+    totalKills,
+  };
 }

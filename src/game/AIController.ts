@@ -42,6 +42,10 @@ export class AIController {
     this.memories.delete(id);
   }
 
+  public clear(): void {
+    this.memories.clear();
+  }
+
   public update(ai: CultivatorEntity, dt: number, ctx: AIWorldContext): void {
     if (!ai.alive || ai.isPlayer) return;
 

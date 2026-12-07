@@ -5,6 +5,7 @@ import {
   jsonResponse,
   normalizeAlias,
   normalizeSyncCode,
+  timingSafeEqual,
   validatePasscode,
   validateSaveObject,
   type PagesContext,
@@ -33,7 +34,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       const validated = validateSaveObject(body.save);
 
       if (!syncCode) return jsonResponse({ ok: false, message: '仙缘码无效' }, 400);
-      if (!aliasInfo) return jsonResponse({ ok: false, message: '道号需为 2~12 个字符' }, 400);
+      if (!aliasInfo) return jsonResponse({ ok: false, message: '道号需为 2~12 位中英文或数字' }, 400);
       if (!passcode) return jsonResponse({ ok: false, message: '口令需为 4~24 位字符' }, 400);
       if (!validated) return jsonResponse({ ok: false, message: '存档数据无效' }, 400);
 
@@ -102,11 +103,11 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         .first<Pick<PlayerSaveRow, 'sync_code' | 'alias' | 'pass_hash' | 'pass_salt' | 'save_json' | 'updated_at'>>();
 
       if (!row || !row.pass_hash || !row.pass_salt) {
-        return jsonResponse({ ok: false, message: '未找到该道号或口令有误' }, 401);
+        return jsonResponse({ ok: false, message: '道号或口令有误' }, 401);
       }
 
       const computed = await hashPasscode(passcode, row.pass_salt);
-      if (computed !== row.pass_hash) {
+      if (!timingSafeEqual(computed, row.pass_hash)) {
         return jsonResponse({ ok: false, message: '道号或口令有误' }, 401);
       }
 
