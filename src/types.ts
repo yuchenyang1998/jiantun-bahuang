@@ -268,6 +268,32 @@ export interface AchievementConfig {
   rewardStones: number;
 }
 
+export type DailyBountyMetric =
+  | 'kills'
+  | 'swords'
+  | 'beasts'
+  | 'merchantBuys'
+  | 'chests'
+  | 'peakPower'
+  | 'matches'
+  | 'survivalSec';
+
+export interface DailyBountyConfig {
+  id: string;
+  title: string;
+  desc: string;
+  metric: DailyBountyMetric;
+  target: number;
+  rewardStones: number;
+}
+
+export interface DailyBountyState {
+  dateKey: string;
+  progress: Record<string, number>;
+  claimedIds: string[];
+  bonusClaimed: boolean;
+}
+
 export interface GameModeConfig {
   id: GameModeId;
   name: string;
@@ -349,6 +375,7 @@ export interface SaveData {
   characterLevels: Record<string, number>;
   artifacts: Partial<Record<ArtifactId, number>>;
   equippedArtifacts: ArtifactId[];
+  dailyBounties: DailyBountyState;
 }
 
 export interface MinimapSnapshot {
@@ -485,4 +512,5 @@ export interface MatchSummary {
   killerName?: string;
   isNewRecord?: boolean;
   capturedBeasts?: Array<{ id: BeastId; name: string; shiny: boolean }>;
+  completedBounties?: DailyBountyConfig[];
 }

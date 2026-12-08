@@ -9,6 +9,7 @@ import {
   computeWorkforceYieldPerHour,
   rollBeastEgg,
 } from '../config/beasts';
+import { countClaimableDailyRewards, createDailyBountyState, getDailyBountiesForDate } from '../config/bounties';
 import { CHARACTERS } from '../config/characters';
 import {
   ACHIEVEMENTS,
@@ -427,5 +428,23 @@ describe('Cloud Save Validation & Security', () => {
     resolvePairCombat(normalAtk, t1, { fx: [], kills: [] });
     resolvePairCombat(critAtk, t2, { fx: [], kills: [] });
     expect(300 - t2.hp).toBeGreaterThan(300 - t1.hp);
+  });
+
+  it('rotates 3 distinct daily bounties deterministically and counts claimable rewards + bonus', () => {
+    const dayA = getDailyBountiesForDate('2026-12-08');
+    const dayARepeat = getDailyBountiesForDate('2026-12-08');
+    const dayB = getDailyBountiesForDate('2026-12-09');
+    expect(dayA.length).toBe(3);
+    expect(new Set(dayA.map((b) => b.id)).size).toBe(3);
+    expect(dayA.map((b) => b.id)).toEqual(dayARepeat.map((b) => b.id));
+    expect(dayA.map((b) => b.id)).not.toEqual(dayB.map((b) => b.id));
+
+    const st = createDailyBountyState('2026-12-08');
+    expect(countClaimableDailyRewards(st)).toBe(0);
+    for (const b of dayA) st.progress[b.id] = b.target;
+    // 3 individual bounties + 1 all-clear bonus = 4 claimable!
+    expect(countClaimableDailyRewards(st)).toBe(4);
+    st.claimedIds.push(dayA[0].id);
+    expect(countClaimableDailyRewards(st)).toBe(3);
   });
 });

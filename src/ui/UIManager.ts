@@ -1,6 +1,7 @@
 import { soundEngine, type VoiceId } from '../audio/SoundEngine';
 import {
   ARTIFACT_LIST,
+  ARTIFACTS,
   getArtifactEffectSummary,
   getArtifactUpgradeCost,
   MAX_EQUIPPED_ARTIFACTS,
@@ -17,6 +18,11 @@ import {
   WORK_STATION_MAX_LEVEL,
   WORK_STATIONS,
 } from '../config/beasts';
+import {
+  countClaimableDailyRewards,
+  DAILY_ALL_CLEAR_BONUS,
+  getDailyBountiesForDate,
+} from '../config/bounties';
 import { CHARACTERS, getCharacterById } from '../config/characters';
 import {
   ACHIEVEMENTS,
@@ -387,6 +393,18 @@ export class UIManager {
         return lv < u.maxLevel && save.spiritStones >= getMetaUpgradeCost(u, lv);
       });
 
+    const claimableDaily = countClaimableDailyRewards(saveManager.getDailyState());
+    const deployedBeast = save.deployedBeastId ? save.beasts[save.deployedBeastId] : null;
+    const loadoutParts: string[] = [];
+    if (deployedBeast) {
+      const bCfg = BEASTS[deployedBeast.id];
+      loadoutParts.push(`🐾${deployedBeast.shiny ? '★' : ''}${bCfg.name}${deployedBeast.stars}★`);
+    }
+    for (const aid of save.equippedArtifacts) {
+      const lv = save.artifacts[aid] ?? 0;
+      if (lv > 0) loadoutParts.push(`🔮${ARTIFACTS[aid].name}Lv${lv}`);
+    }
+
     return `
       <div class="home-screen">
         <div class="home-sunbeam"></div>
@@ -460,6 +478,12 @@ export class UIManager {
               }
             </div>
 
+            ${
+              loadoutParts.length > 0
+                ? `<button class="home-loadout-pill" data-action="open-upgrades">${loadoutParts.join(' · ')}</button>`
+                : ''
+            }
+
             <button class="primary-cta" data-action="start-battle">开始御剑</button>
           </div>
 
@@ -484,7 +508,10 @@ export class UIManager {
                 <span>图鉴</span>
               </button>
               <button class="dock-btn" data-action="open-codex-records">
-                <span class="dock-ico-well"><span class="svg-ico">${ICONS.trophy}</span></span>
+                <span class="dock-ico-well">
+                  <span class="svg-ico">${ICONS.trophy}</span>
+                  ${claimableDaily > 0 ? '<span class="dock-red-dot"></span>' : ''}
+                </span>
                 <span>战绩</span>
               </button>
             </div>
@@ -608,6 +635,20 @@ export class UIManager {
   private buildResultHtml(): string {
     const r = this.latestSummary;
     if (!r) return '';
+    const save = saveManager.get();
+    const claimableDaily = countClaimableDailyRewards(saveManager.getDailyState());
+    const nextHero = CHARACTERS.find((c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost);
+    const nextArt = ARTIFACT_LIST.find((a) => (save.artifacts[a.id] ?? 0) === 0 && save.spiritStones >= a.unlockCost);
+    const nextHint =
+      claimableDaily > 0
+        ? `📜 有 ${claimableDaily} 项「每日仙令」奖励可前往【战绩】领取！`
+        : nextHero
+          ? `✨ 当前 ${save.spiritStones} 灵石 · 可前往【剑修】解锁「${nextHero.name}」！`
+          : nextArt
+            ? `🔮 当前 ${save.spiritStones} 灵石 · 可前往【洞府】铸造「${nextArt.name}」！`
+            : save.spiritStones >= BEAST_EGG_COST
+              ? `🥚 当前 ${save.spiritStones} 灵石 · 可前往【洞府】孵灵鼎抽取灵兽！`
+              : '';
     const title = r.victory ? '问道称尊' : '剑阵崩碎';
     const subtitle = r.victory
       ? '本场第一名'
@@ -664,6 +705,20 @@ export class UIManager {
               r.newAchievements.length > 0
                 ? `<div style="margin-top:8px; text-align:left; font-size:11px; color:var(--jade); font-weight:600; line-height:1.5;">
                     新达成成就：${r.newAchievements.map((a) => `【${a.name}】+${a.rewardStones}`).join('、')}
+                   </div>`
+                : ''
+            }
+            ${
+              r.completedBounties && r.completedBounties.length > 0
+                ? `<div style="margin-top:6px; text-align:left; font-size:11px; color:#b86e00; font-weight:700; line-height:1.5;">
+                    每日仙令完成：${r.completedBounties.map((b) => `【${b.title}】+${b.rewardStones}石`).join('、')}
+                   </div>`
+                : ''
+            }
+            ${
+              nextHint
+                ? `<div style="margin-top:7px; padding-top:7px; border-top:1px dashed rgba(182,152,98,0.4); text-align:left; font-size:11px; color:var(--ink-main); font-weight:700;">
+                    ${nextHint}
                    </div>`
                 : ''
             }
@@ -1418,8 +1473,54 @@ export class UIManager {
                   </div>
                 `
                   : this.codexTab === 'records'
-                    ? `
-                  <div class="stat-grid-2" style="margin-top:2px;">
+                    ? (() => {
+                        const dailyState = saveManager.getDailyState();
+                        const todayBounties = getDailyBountiesForDate(dailyState.dateKey);
+                        const allDailyDone = todayBounties.every(
+                          (b) => (dailyState.progress[b.id] ?? 0) >= b.target
+                        );
+                        return `
+                  <div class="daily-bounty-box">
+                    <div class="row-between" style="margin-bottom:8px;">
+                      <div>
+                        <strong style="font-size:13px; color:var(--ink-main);">📜 每日仙令 · 悬赏任务</strong>
+                        <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">每日零点刷新，全部完成领额外全勤宝箱</div>
+                      </div>
+                      ${
+                        dailyState.bonusClaimed
+                          ? `<span style="font-size:10.5px; color:var(--jade); font-weight:800;">全勤已领 ✓</span>`
+                          : `<button class="mini-btn" style="padding:5px 9px; font-size:10.5px;" data-action="claim-daily-bonus" ${allDailyDone ? '' : 'disabled'}>全勤 +${DAILY_ALL_CLEAR_BONUS}石</button>`
+                      }
+                    </div>
+                    <div class="daily-bounty-list">
+                      ${todayBounties
+                        .map((b) => {
+                          const cur = Math.min(b.target, dailyState.progress[b.id] ?? 0);
+                          const done = cur >= b.target;
+                          const claimed = dailyState.claimedIds.includes(b.id);
+                          const pct = Math.round((cur / Math.max(1, b.target)) * 100);
+                          return `
+                            <div class="daily-bounty-row ${done && !claimed ? 'ready' : ''}">
+                              <div style="flex:1; min-width:0;">
+                                <div class="row-between">
+                                  <strong style="font-size:12px; color:var(--ink-main);">${b.title}</strong>
+                                  <span style="font-size:10px; color:var(--ink-sub); font-weight:700;">${cur}/${b.target}</span>
+                                </div>
+                                <div style="font-size:10.5px; color:var(--ink-sub); margin-top:2px;">${b.desc}</div>
+                                <div class="daily-prog-track"><div class="daily-prog-fill" style="width:${pct}%;"></div></div>
+                              </div>
+                              ${
+                                claimed
+                                  ? `<span style="font-size:10.5px; color:var(--jade); font-weight:800; flex-shrink:0;">已领 ✓</span>`
+                                  : `<button class="mini-btn ${done ? '' : 'secondary'}" style="padding:5px 9px; font-size:10.5px; flex-shrink:0;" data-action="claim-bounty" data-id="${b.id}" ${done ? '' : 'disabled'}>+${b.rewardStones}石</button>`
+                              }
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>
+                  </div>
+                  <div class="stat-grid-2" style="margin-top:10px;">
                     <div class="stat-box">
                       <div class="label">八荒演武 · 夺冠 / 巅峰</div>
                       <div class="val" style="font-size:15px;">${save.records.survival.wins} 冠 / ${save.records.survival.bestPower}</div>
@@ -1455,7 +1556,8 @@ export class UIManager {
                       `;
                     }).join('')}
                   </div>
-                `
+                `;
+                      })()
                     : this.buildGlobalBoardHtml()
               }
             </div>
@@ -1546,17 +1648,43 @@ export class UIManager {
         ? (() => {
             const curHero = getCharacterById(save.selectedCharacterId);
             const syns = this.latestHud?.activeSynergies ?? [];
+            const relics = this.latestHud?.ownedRelics ?? [];
+            const beasts = this.latestHud?.squadBeasts ?? [];
+            const eqArts = save.equippedArtifacts
+              .map((aid) => ({ cfg: ARTIFACTS[aid], lv: save.artifacts[aid] ?? 0 }))
+              .filter((x) => x.lv > 0);
             return `
               <div class="pause-kit-card">
                 <div class="row-between" style="margin-bottom:6px;">
-                  <strong style="font-size:13px; color:var(--ink-main);">${curHero.name} · 技能一览</strong>
+                  <strong style="font-size:13px; color:var(--ink-main);">${curHero.name} · 技能与流派</strong>
                   <span style="font-size:10px; color:var(--jade); font-weight:800;">${curHero.roleTag}</span>
                 </div>
                 <div class="pause-kit-line"><span>被动</span>${curHero.passiveTitle}：${curHero.passiveDesc}</div>
                 <div class="pause-kit-line"><span>大招</span><strong>${curHero.ultimateName}</strong>：${curHero.ultimateDesc}</div>
-                <div class="pause-kit-line"><span>护盾</span><strong>${curHero.shieldName}</strong>：获得 45% 最大生命护盾条并震退近敌${curHero.signatureId === 'frost_nova' ? '，附带寒霜减速 2.6秒' : ''}</div>
+                <div class="pause-kit-line"><span>护盾</span><strong>${curHero.shieldName}</strong>：获得 45% 最大生命护盾条并震退近敌${curHero.signatureId === 'frost_nova' ? '，附带寒霜减速 2.6秒' : curHero.signatureId === 'taiji_mirror' ? '，期间反伤 65%' : ''}</div>
                 <div class="pause-kit-line"><span>位移</span><strong>${curHero.dashName}</strong>：极速突进拉开身位${curHero.signatureId === 'thunder_blink' ? '，并劈出 3 道链雷' : ''}</div>
                 <div class="pause-kit-line"><span>阵型</span><strong>收剑/放剑</strong>：收剑减伤 24% 转速+35%；放剑广域扫荡</div>
+                ${
+                  eqArts.length > 0
+                    ? `<div class="pause-kit-syns">本命法宝：${eqArts
+                        .map((x) => `<strong style="color:#9e5a00;">🔮${x.cfg.name}Lv.${x.lv}</strong>(${getArtifactEffectSummary(x.cfg.id, x.lv)})`)
+                        .join(' · ')}</div>`
+                    : ''
+                }
+                ${
+                  beasts.length > 0
+                    ? `<div class="pause-kit-syns">随行灵兽：${beasts
+                        .map((b) => `<strong style="color:var(--jade);">🐾${b.shiny ? '★' : ''}${b.name}</strong>`)
+                        .join('、')}</div>`
+                    : ''
+                }
+                ${
+                  relics.length > 0
+                    ? `<div class="pause-kit-syns">本命遗物：${relics
+                        .map((rel) => `<strong style="color:#9e4200;">${rel.name}</strong>(${rel.desc})`)
+                        .join(' · ')}</div>`
+                    : ''
+                }
                 ${
                   syns.length > 0
                     ? `<div class="pause-kit-syns">已激活羁绊：${syns
@@ -2081,6 +2209,24 @@ export class UIManager {
               soundEngine.playUiClick();
               const cur = saveManager.get().deployedBeastId;
               saveManager.deployBeast(cur === bid ? null : bid);
+              gameBridge.emit('refreshLobby');
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'claim-bounty': {
+            const bid = el.dataset.id;
+            if (bid && saveManager.claimDailyBounty(bid) > 0) {
+              soundEngine.playSynthesis();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'claim-daily-bonus': {
+            if (saveManager.claimDailyAllClearBonus() > 0) {
+              soundEngine.playBreakthrough();
               void cloudSaveService.syncUp(true);
               this.render();
             }

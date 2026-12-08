@@ -10,6 +10,12 @@ import {
   WORK_STATION_MAX_LEVEL,
 } from '../config/beasts';
 import {
+  createDailyBountyState,
+  DAILY_ALL_CLEAR_BONUS,
+  getDailyBountiesForDate,
+  getTodayKey,
+} from '../config/bounties';
+import {
   ACHIEVEMENTS,
   DIFFICULTIES,
   GAME_MODES,
@@ -23,6 +29,9 @@ import type {
   ArtifactId,
   BeastId,
   CloudMeta,
+  DailyBountyConfig,
+  DailyBountyMetric,
+  DailyBountyState,
   DifficultyId,
   GameModeId,
   MetaUpgradeConfig,
@@ -111,6 +120,7 @@ export function createDefaultSave(): SaveData {
     characterLevels: {},
     artifacts: {},
     equippedArtifacts: [],
+    dailyBounties: createDailyBountyState(),
   };
 }
 
@@ -171,6 +181,18 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
     )
   ).slice(0, MAX_EQUIPPED_ARTIFACTS);
 
+  const todayKey = getTodayKey();
+  const rawDaily = parsed.dailyBounties;
+  const dailyBounties: DailyBountyState =
+    rawDaily && rawDaily.dateKey === todayKey
+      ? {
+          dateKey: todayKey,
+          progress: rawDaily.progress && typeof rawDaily.progress === 'object' ? { ...rawDaily.progress } : {},
+          claimedIds: Array.isArray(rawDaily.claimedIds) ? Array.from(new Set(rawDaily.claimedIds)) : [],
+          bonusClaimed: Boolean(rawDaily.bonusClaimed),
+        }
+      : createDailyBountyState(todayKey);
+
   return {
     ...fallback,
     ...parsed,
@@ -210,6 +232,7 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
     characterLevels: cleanCharLevels,
     artifacts: cleanArtifacts,
     equippedArtifacts,
+    dailyBounties,
     unlockedCharacters,
     discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
     discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
@@ -404,6 +427,7 @@ class SaveManagerImpl {
       refundedStones = 160;
       this.data.spiritStones += refundedStones;
     }
+    this.advanceDailyBounties({ beasts: 1 });
     const newAchievements = this.checkMetaAchievements();
     this.save();
     return {
@@ -456,6 +480,62 @@ class SaveManagerImpl {
     return newlyUnlocked;
   }
 
+  public getDailyState(): DailyBountyState {
+    const todayKey = getTodayKey();
+    if (!this.data.dailyBounties || this.data.dailyBounties.dateKey !== todayKey) {
+      this.data.dailyBounties = createDailyBountyState(todayKey);
+      this.save();
+    }
+    return this.data.dailyBounties;
+  }
+
+  public advanceDailyBounties(deltas: Partial<Record<DailyBountyMetric, number>>): DailyBountyConfig[] {
+    const state = this.getDailyState();
+    const bounties = getDailyBountiesForDate(state.dateKey);
+    const newlyCompleted: DailyBountyConfig[] = [];
+    let changed = false;
+
+    for (const b of bounties) {
+      const delta = deltas[b.metric];
+      if (!delta || delta <= 0) continue;
+      const prev = state.progress[b.id] ?? 0;
+      const next = b.metric === 'peakPower' ? Math.max(prev, Math.round(delta)) : prev + Math.round(delta);
+      if (next !== prev) {
+        state.progress[b.id] = Math.min(b.target, next);
+        changed = true;
+        if (prev < b.target && state.progress[b.id] >= b.target) {
+          newlyCompleted.push(b);
+        }
+      }
+    }
+    if (changed) this.save();
+    return newlyCompleted;
+  }
+
+  public claimDailyBounty(bountyId: string): number {
+    const state = this.getDailyState();
+    if (state.claimedIds.includes(bountyId)) return 0;
+    const bounties = getDailyBountiesForDate(state.dateKey);
+    const b = bounties.find((item) => item.id === bountyId);
+    if (!b) return 0;
+    if ((state.progress[b.id] ?? 0) < b.target) return 0;
+    state.claimedIds.push(b.id);
+    this.data.spiritStones += b.rewardStones;
+    this.save();
+    return b.rewardStones;
+  }
+
+  public claimDailyAllClearBonus(): number {
+    const state = this.getDailyState();
+    if (state.bonusClaimed) return 0;
+    const bounties = getDailyBountiesForDate(state.dateKey);
+    if (!bounties.every((b) => (state.progress[b.id] ?? 0) >= b.target)) return 0;
+    state.bonusClaimed = true;
+    this.data.spiritStones += DAILY_ALL_CLEAR_BONUS;
+    this.save();
+    return DAILY_ALL_CLEAR_BONUS;
+  }
+
   public recordMatchResult(params: {
     mode: GameModeId;
     difficulty?: DifficultyId;
@@ -467,7 +547,15 @@ class SaveManagerImpl {
     survivalSec: number;
     realmIndex: number;
     bonusStones?: number;
-  }): { earnedStones: number; newAchievements: AchievementConfig[]; isNewRecord: boolean } {
+    chestsOpened?: number;
+    merchantBuys?: number;
+    beastsCaptured?: number;
+  }): {
+    earnedStones: number;
+    newAchievements: AchievementConfig[];
+    completedBounties: DailyBountyConfig[];
+    isNewRecord: boolean;
+  } {
     const rec = this.data.records[params.mode];
     const prevBestPower = rec.bestPower;
     const prevWins = rec.wins;
@@ -534,9 +622,20 @@ class SaveManagerImpl {
     check('all_beasts', ownedBeasts.length >= BEAST_LIST.length);
     check('artifact_master', ownedArtifactsCount >= 3);
 
+    const completedBounties = this.advanceDailyBounties({
+      kills: params.kills,
+      swords: params.swordsDevoured,
+      peakPower: params.peakPower,
+      matches: 1,
+      survivalSec: Math.round(params.survivalSec),
+      chests: params.chestsOpened ?? 0,
+      merchantBuys: params.merchantBuys ?? 0,
+      beasts: params.beastsCaptured ?? 0,
+    });
+
     this.data.spiritStones += earnedStones;
     this.save();
-    return { earnedStones, newAchievements: newlyUnlocked, isNewRecord };
+    return { earnedStones, newAchievements: newlyUnlocked, completedBounties, isNewRecord };
   }
 
   public captureBeast(

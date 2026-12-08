@@ -223,6 +223,8 @@ export class BattleScene extends Phaser.Scene {
   private artifactSheathTimer = 0;
   private artifactSoulBellCd = 0;
   private wanjianBeastFrenzyTimer = 0;
+  private matchChestsOpened = 0;
+  private matchMerchantBuys = 0;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
   private lastBreakthroughIds: string[] = [];
@@ -270,6 +272,8 @@ export class BattleScene extends Phaser.Scene {
   private lobbyBody: Phaser.GameObjects.Image | null = null;
   private lobbyAura: Phaser.GameObjects.Image | null = null;
   private lobbyVortex: Phaser.GameObjects.Image | null = null;
+  private lobbyBeast: Phaser.GameObjects.Image | null = null;
+  private lobbyBeastRing: Phaser.GameObjects.Arc | null = null;
   private lobbySwords: Array<{
     sprite: Phaser.GameObjects.Image;
     ring: number;
@@ -306,6 +310,8 @@ export class BattleScene extends Phaser.Scene {
       'su_hanyue',
       'lei_zhenzi',
       'chi_yuan',
+      'bai_wuxia',
+      'mo_yuan',
       'boss',
       'ai_0',
       'ai_1',
@@ -440,6 +446,9 @@ export class BattleScene extends Phaser.Scene {
       gameBridge.on('quitMatch', () => this.stopMatchToMenu()),
       gameBridge.on('previewCharacter', (charId) => {
         if (!this.matchRunning) this.setupLobbyShowcase(charId);
+      }),
+      gameBridge.on('refreshLobby', () => {
+        if (!this.matchRunning) this.setupLobbyShowcase(saveManager.get().selectedCharacterId);
       }),
       gameBridge.on('skillDash', () => this.handlePlayerDash()),
       gameBridge.on('skillBurst', () => this.handlePlayerBurst()),
@@ -747,6 +756,10 @@ export class BattleScene extends Phaser.Scene {
     this.lobbyAura = null;
     this.lobbyVortex?.destroy();
     this.lobbyVortex = null;
+    this.lobbyBeast?.destroy();
+    this.lobbyBeast = null;
+    this.lobbyBeastRing?.destroy();
+    this.lobbyBeastRing = null;
     for (const s of this.lobbySwords) s.sprite.destroy();
     this.lobbySwords = [];
   }
@@ -780,6 +793,21 @@ export class BattleScene extends Phaser.Scene {
       .image(0, -10, getCultivatorTextureKey(char.id))
       .setDepth(14)
       .setScale(0.56);
+
+    const save = saveManager.get();
+    if (save.deployedBeastId && save.beasts[save.deployedBeastId]) {
+      const owned = save.beasts[save.deployedBeastId]!;
+      this.lobbyBeast = this.add
+        .image(72, -16, getBeastTextureKey(owned.id))
+        .setDepth(15)
+        .setScale(owned.shiny ? 0.56 : 0.48);
+      if (owned.shiny) {
+        this.lobbyBeastRing = this.add
+          .arc(72, -16, 30, 0, 360, false, 0xffe46b, 0.14)
+          .setStrokeStyle(2.4, 0xffe46b, 0.9)
+          .setDepth(14);
+      }
+    }
 
     const specialEl: SwordElement = char.elementBonus?.element ?? 'saber';
     // 3-ring blooming radial chrysanthemum showcasing BOTH Sabers (刀) & Swords (剑) across tiers!
@@ -818,6 +846,12 @@ export class BattleScene extends Phaser.Scene {
     }
     if (this.lobbyBody) {
       this.lobbyBody.y = -6 + Math.sin(this.lobbyPhase * 2.2) * 3.2;
+    }
+    if (this.lobbyBeast) {
+      const bx = 76 + Math.cos(this.lobbyPhase * 1.1) * 10;
+      const by = -18 + Math.sin(this.lobbyPhase * 2.6) * 7;
+      this.lobbyBeast.setPosition(bx, by);
+      this.lobbyBeastRing?.setPosition(bx, by);
     }
     for (const s of this.lobbySwords) {
       const spd = s.ring === 0 ? 1.05 : s.ring === 1 ? 0.85 : 0.68;
@@ -909,6 +943,8 @@ export class BattleScene extends Phaser.Scene {
     this.artifactSheathTimer = sheathLv > 0 ? Math.max(4, 12.4 - sheathLv * 1.2) : 0;
     this.artifactSoulBellCd = 0;
     this.wanjianBeastFrenzyTimer = 0;
+    this.matchChestsOpened = 0;
+    this.matchMerchantBuys = 0;
 
     const workBonuses = computeWorkforceBattleBonuses(save.beasts, save.workStations, save.workStationLevels);
 
@@ -2534,6 +2570,7 @@ export class BattleScene extends Phaser.Scene {
           }
           this.spawnShockwave(lm.x, lm.y, 0xffd859, 2.3);
           if (c.isPlayer) {
+            this.matchChestsOpened += 1;
             soundEngine.playChestOpen();
             this.addSoulCoins(22);
             gameBridge.emit('toast', { text: '开启秘宝 · +9神兵 +22灵魄', accent: '#ffd859' });
@@ -3751,6 +3788,7 @@ export class BattleScene extends Phaser.Scene {
       gameBridge.emit('toast', { text: '血契铸剑 · 获神品神兵！', accent: '#ff5268' });
     }
 
+    this.matchMerchantBuys += 1;
     this.currentMerchantOffers = this.currentMerchantOffers.filter((o) => o.offerId !== offerId);
     this.emitMerchantState();
     if (this.currentMerchantOffers.length === 0) {
@@ -4552,7 +4590,7 @@ export class BattleScene extends Phaser.Scene {
     const realm = REALMS[this.player.realmIndex] ?? REALMS[0];
 
     const greedBonus = this.hasRelic('greed_seal') ? Math.round((this.player.kills * 8 + 20) * 0.45) : 0;
-    const { earnedStones, newAchievements, isNewRecord } = saveManager.recordMatchResult({
+    const { earnedStones, newAchievements, completedBounties, isNewRecord } = saveManager.recordMatchResult({
       mode: this.mode,
       difficulty: this.difficulty,
       victory,
@@ -4563,6 +4601,9 @@ export class BattleScene extends Phaser.Scene {
       survivalSec: this.elapsedSec,
       realmIndex: this.player.realmIndex,
       bonusStones: this.relicBonusStones + greedBonus,
+      chestsOpened: this.matchChestsOpened,
+      merchantBuys: this.matchMerchantBuys,
+      beastsCaptured: this.capturedThisMatch.length,
     });
     void cloudSaveService.syncUp(true);
 
@@ -4594,6 +4635,7 @@ export class BattleScene extends Phaser.Scene {
       killerName,
       isNewRecord,
       capturedBeasts: [...this.capturedThisMatch],
+      completedBounties,
     };
 
     gameBridge.emit('matchEnd', summary);

@@ -177,7 +177,7 @@ export class AIController {
       let targetLandmark: WorldLandmarkView | null = null;
       let landmarkDist = 780;
       for (const lm of ctx.landmarks) {
-        if (!lm.active) continue;
+        if (!lm.active || lm.kind === 'merchant') continue;
         const d = Math.hypot(lm.x - ai.x, lm.y - ai.y);
         const maxRange = lm.kind === 'relic' ? 1350 : 780;
         const willing = lm.kind === 'relic' || ai.personality === 'treasure' || ai.personality === 'balanced' || mySwords >= 8;

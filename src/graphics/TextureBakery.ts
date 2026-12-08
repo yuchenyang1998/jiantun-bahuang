@@ -28,7 +28,14 @@ const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
 
 const portraitUrlCache = new Map<string, string>();
 const beastPortraitCache = new Map<string, string>();
-const PAINTED_HERO_SPRITE_IDS = new Set(['lin_qingxuan', 'su_hanyue', 'lei_zhenzi', 'chi_yuan']);
+const PAINTED_HERO_SPRITE_IDS = new Set([
+  'lin_qingxuan',
+  'su_hanyue',
+  'lei_zhenzi',
+  'chi_yuan',
+  'bai_wuxia',
+  'mo_yuan',
+]);
 
 export function getBeastPortraitUrl(beastId: BeastId): string {
   const cached = beastPortraitCache.get(beastId);

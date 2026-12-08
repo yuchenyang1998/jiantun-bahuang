@@ -2374,3 +2374,62 @@ body,
   margin: 0 4px;
   vertical-align: middle;
 }
+
+.home-loadout-pill {
+  max-width: 92%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 206, 107, 0.48);
+  background: rgba(12, 36, 26, 0.72);
+  color: #fff3cc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+}
+
+.daily-bounty-box {
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 249, 232, 0.96), rgba(240, 250, 244, 0.95));
+  border: 1.5px solid rgba(204, 154, 62, 0.55);
+}
+
+.daily-bounty-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.daily-bounty-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(182, 152, 98, 0.28);
+}
+
+.daily-bounty-row.ready {
+  border-color: rgba(25, 135, 100, 0.65);
+  background: rgba(236, 255, 245, 0.96);
+}
+
+.daily-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(22, 54, 38, 0.12);
+  overflow: hidden;
+  margin-top: 5px;
+}
+
+.daily-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #27b37a, #f2be42);
+}

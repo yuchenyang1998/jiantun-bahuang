@@ -59,6 +59,7 @@ type ListenerMap = {
   setPaused: (paused: boolean) => void;
   quitMatch: () => void;
   previewCharacter: (characterId: string) => void;
+  refreshLobby: () => void;
   skillDash: () => void;
   skillBurst: () => void;
   skillShield: () => void;
