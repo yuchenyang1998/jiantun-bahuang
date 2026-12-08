@@ -5,6 +5,7 @@ import { getCharacterById } from '../config/characters';
 import { computeCodexSummary } from '../config/codex';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
+import { evaluateRank } from '../config/ranks';
 import { getNextRealmProgress, REALMS } from '../config/realms';
 import { MERCHANT_REROLL_COST, RELICS, rollMerchantOffers } from '../config/relics';
 import { evaluateTalentSynergyHint, SYNERGIES, type ActiveSynergy } from '../config/synergies';
@@ -249,6 +250,9 @@ export class BattleScene extends Phaser.Scene {
   private indicatorLabels: Array<{
     mainText: Phaser.GameObjects.Text;
     distText: Phaser.GameObjects.Text;
+    lastLabel: string;
+    lastColor: string;
+    lastDist: string;
   }> = [];
   private scenerySprites: Phaser.GameObjects.Image[] = [];
   private ambientPetals: Array<{
@@ -266,6 +270,7 @@ export class BattleScene extends Phaser.Scene {
     vy: number;
   }> = [];
   private hitstopTimer = 0;
+  private victoryCinematicTimer = 0;
   private killStreak = 0;
   private killStreakTimer = 0;
 
@@ -409,7 +414,7 @@ export class BattleScene extends Phaser.Scene {
         .setDepth(182)
         .setVisible(false);
 
-      this.indicatorLabels.push({ mainText, distText });
+      this.indicatorLabels.push({ mainText, distText, lastLabel: '', lastColor: '', lastDist: '' });
     }
 
     this.joystick = new VirtualJoystick(this);
@@ -901,6 +906,7 @@ export class BattleScene extends Phaser.Scene {
     this.plazaTimer = 15;
     this.plazaSpawnTick = 0;
     this.hitstopTimer = 0;
+    this.victoryCinematicTimer = 0;
     this.killStreak = 0;
     this.killStreakTimer = 0;
     this.swordRainTimer = 0;
@@ -1168,6 +1174,7 @@ export class BattleScene extends Phaser.Scene {
   private stopMatchToMenu(): void {
     this.matchRunning = false;
     this.matchPaused = false;
+    this.victoryCinematicTimer = 0;
     this.waitingForTalent = false;
     this.waitingForMerchant = false;
     this.currentMerchantOffers = [];
@@ -1658,6 +1665,24 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
 
+    // Epic slow-motion victory finale when defeating the last opponent in Survival mode!
+    if (this.victoryCinematicTimer > 0) {
+      this.victoryCinematicTimer -= dt;
+      const slowDt = dt * 0.28;
+      if (this.player?.alive) {
+        this.player.setMoveInput(0, 0);
+        this.player.update(slowDt, this.mapRadius, 1);
+      }
+      this.updateGroundSwords(slowDt);
+      this.updateVfx(slowDt);
+      this.updateCamera(dt);
+      this.drawArenaBoundaries();
+      if (this.victoryCinematicTimer <= 0) {
+        this.finishMatch(true);
+      }
+      return;
+    }
+
     if (this.killStreakTimer > 0) {
       this.killStreakTimer -= dt;
       if (this.killStreakTimer <= 0) {
@@ -1810,7 +1835,14 @@ export class BattleScene extends Phaser.Scene {
     if (this.mode === 'survival' && this.player?.alive) {
       const aliveCount = this.cultivators.filter((c) => c.alive).length;
       if (aliveCount <= 1) {
-        this.finishMatch(true);
+        this.victoryCinematicTimer = 0.85;
+        this.joystick?.setEnabled(false);
+        this.spawnShockwave(this.player.x, this.player.y, 0xffe46b, 4.4);
+        this.spawnShockwave(this.player.x, this.player.y, 0xffffff, 2.8);
+        this.spawnSparkBurst(this.player.x, this.player.y, 0xffe478, 28);
+        this.cameras.main.shake(260, 0.008);
+        this.setEventBanner('问道称尊！', '八荒唯我独尊', '#ffe46b', 1.2);
+        this.emitHud();
         return;
       }
       if (aliveCount <= 3 && !this.finalShowdownActive && this.elapsedSec > 16) {
@@ -2062,7 +2094,10 @@ export class BattleScene extends Phaser.Scene {
     if (killer && killer.alive) {
       killer.onKillEnemy(this.finalShowdownActive);
       if (killer.isPlayer) {
-        this.hitstopTimer = 0.045;
+        this.hitstopTimer = victim.isBoss ? 0.075 : 0.045;
+        if (victim.isBoss) {
+          this.spawnShockwave(victim.x, victim.y, 0xffe46b, 4.0);
+        }
         this.killStreak += 1;
         this.killStreakTimer = 12;
 
@@ -2357,7 +2392,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private triggerPlayerBreakthrough(realmIndex: number): void {
-    if (!this.player) return;
+    if (!this.player || this.victoryCinematicTimer > 0) return;
     const realm = REALMS[realmIndex];
     if (!realm) return;
 
@@ -4317,18 +4352,27 @@ export class BattleScene extends Phaser.Scene {
       g.lineStyle(2.2 * d, target.ringColor, 0.98);
       g.strokeCircle(lx, ly, badgeR);
 
-      // Center label (Power / 危 / 尊 / 匣 / 冢) + distance in meters below
+      // Center label (Power / 危 / 尊 / 匣 / 冢) + distance in meters below (cached to avoid canvas text redraws)
       const slot = this.indicatorLabels[idx];
+      if (slot.lastLabel !== target.label) {
+        slot.lastLabel = target.label;
+        slot.mainText.setText(target.label);
+      }
+      if (slot.lastColor !== target.textColor) {
+        slot.lastColor = target.textColor;
+        slot.mainText.setColor(target.textColor);
+      }
       slot.mainText
-        .setText(target.label)
-        .setColor(target.textColor)
         .setScale(invZoom)
         .setPosition(cx + lx * invZoom, cy + ly * invZoom)
         .setVisible(true);
 
-      const meters = Math.max(1, Math.round(target.dist / 36));
+      const meters = `${Math.max(1, Math.round(target.dist / 36))}m`;
+      if (slot.lastDist !== meters) {
+        slot.lastDist = meters;
+        slot.distText.setText(meters);
+      }
       slot.distText
-        .setText(`${meters}m`)
         .setScale(invZoom)
         .setPosition(cx + lx * invZoom, cy + (ly + badgeR + 8 * d) * invZoom)
         .setVisible(true);
@@ -4652,6 +4696,26 @@ export class BattleScene extends Phaser.Scene {
             color: this.activeEventBanner.color,
           }
         : null,
+      activeBoss: (() => {
+        let nearestBoss: CultivatorEntity | null = null;
+        let bestDist = Infinity;
+        for (let i = 0; i < alive.length; i++) {
+          const c = alive[i];
+          if (!c.isBoss) continue;
+          const d = Math.hypot(c.x - this.player!.x, c.y - this.player!.y);
+          if (d < bestDist) {
+            bestDist = d;
+            nearestBoss = c;
+          }
+        }
+        if (!nearestBoss) return null;
+        return {
+          name: nearestBoss.name,
+          hp: Math.max(0, Math.ceil(nearestBoss.hp)),
+          maxHp: Math.max(1, Math.ceil(nearestBoss.maxHp)),
+          vulnerable: nearestBoss.bossVulnerableTimer > 0,
+        };
+      })(),
       topQualityTier: this.player.formation.highestTier,
       talentsCount: Object.values(this.player.talentStacks).reduce((a, b) => a + b, 0),
       activeSynergies: this.player.activeSynergies.map((syn) => ({
@@ -4734,6 +4798,7 @@ export class BattleScene extends Phaser.Scene {
     if (!this.matchRunning || !this.player) return;
     this.matchRunning = false;
     this.matchPaused = false;
+    this.victoryCinematicTimer = 0;
     this.waitingForTalent = false;
     this.waitingForMerchant = false;
     this.currentMerchantOffers = [];
@@ -4748,6 +4813,13 @@ export class BattleScene extends Phaser.Scene {
     const alive = this.cultivators.filter((c) => c.alive);
     const finalRank = victory ? 1 : Math.max(2, alive.length + 1);
     const realm = REALMS[this.player.realmIndex] ?? REALMS[0];
+
+    const prevSave = saveManager.get();
+    const prevRank = evaluateRank({
+      bestPower: Math.max(prevSave.records.survival.bestPower, prevSave.records.endless.bestPower),
+      totalWins: prevSave.records.survival.wins + prevSave.records.endless.wins,
+      totalKills: prevSave.totalKills,
+    });
 
     const greedBonus = this.hasRelic('greed_seal') ? Math.round((this.player.kills * 8 + 20) * 0.45) : 0;
     const { earnedStones, newAchievements, completedBounties, isNewRecord } = saveManager.recordMatchResult({
@@ -4765,6 +4837,13 @@ export class BattleScene extends Phaser.Scene {
       merchantBuys: this.matchMerchantBuys,
       beastsCaptured: this.capturedThisMatch.length,
     });
+    const nextSave = saveManager.get();
+    const nextRank = evaluateRank({
+      bestPower: Math.max(nextSave.records.survival.bestPower, nextSave.records.endless.bestPower),
+      totalWins: nextSave.records.survival.wins + nextSave.records.endless.wins,
+      totalKills: nextSave.totalKills,
+    });
+    const rankPromotedTo = nextRank.tier.minScore > prevRank.tier.minScore ? nextRank.tier.name : undefined;
     void cloudSaveService.syncUp(true);
 
     soundEngine.setBgm('lobby');
@@ -4796,6 +4875,7 @@ export class BattleScene extends Phaser.Scene {
       isNewRecord,
       capturedBeasts: [...this.capturedThisMatch],
       completedBounties,
+      rankPromotedTo,
     };
 
     gameBridge.emit('matchEnd', summary);

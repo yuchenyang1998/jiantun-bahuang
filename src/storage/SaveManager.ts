@@ -545,6 +545,27 @@ class SaveManagerImpl {
     return DAILY_ALL_CLEAR_BONUS;
   }
 
+  public claimAllDailyBounties(): number {
+    const state = this.getDailyState();
+    const bounties = getDailyBountiesForDate(state.dateKey);
+    let total = 0;
+    for (const b of bounties) {
+      if (!state.claimedIds.includes(b.id) && (state.progress[b.id] ?? 0) >= b.target) {
+        state.claimedIds.push(b.id);
+        total += b.rewardStones;
+      }
+    }
+    if (!state.bonusClaimed && bounties.every((b) => (state.progress[b.id] ?? 0) >= b.target)) {
+      state.bonusClaimed = true;
+      total += DAILY_ALL_CLEAR_BONUS;
+    }
+    if (total > 0) {
+      this.data.spiritStones += total;
+      this.save();
+    }
+    return total;
+  }
+
   public recordMatchResult(params: {
     mode: GameModeId;
     difficulty?: DifficultyId;

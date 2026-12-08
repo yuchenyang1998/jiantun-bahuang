@@ -21,6 +21,7 @@ import {
   META_UPGRADES,
 } from '../config/meta';
 import { getRealmByPower } from '../config/realms';
+import { computeRankScore, evaluateRank, RANK_TIERS } from '../config/ranks';
 import { RELIC_LIST, rollMerchantOffers } from '../config/relics';
 import { computeActiveSynergies, evaluateTalentSynergyHint, sumSynergyEffects } from '../config/synergies';
 import { rollTalentChoices } from '../config/talents';
@@ -489,5 +490,23 @@ describe('Cloud Save Validation & Security', () => {
 
     const neutral = evaluateTalentSynergyHint({ applyKey: 'swordAtk' }, { thunder: 6 });
     expect(neutral).toBeNull();
+  });
+
+  it('evaluates Swordsmanship Ladder rank tiers and promotion progress smoothly', () => {
+    const rookie = evaluateRank({ bestPower: 0, totalWins: 0, totalKills: 0 });
+    expect(rookie.tier.id).toBe('mortal');
+    expect(rookie.nextTier?.id).toBe('wanderer');
+    expect(rookie.progressPct).toBe(0);
+
+    const mid = evaluateRank({ bestPower: 4800, totalWins: 3, totalKills: 25 });
+    expect(computeRankScore({ bestPower: 4800, totalWins: 3, totalKills: 25 })).toBe(800 + 780 + 450);
+    expect(mid.tier.id).toBe('elder');
+    expect(mid.progressPct).toBeGreaterThan(0);
+    expect(mid.progressPct).toBeLessThan(100);
+
+    const supreme = evaluateRank({ bestPower: 30000, totalWins: 18, totalKills: 180 });
+    expect(supreme.tier.id).toBe(RANK_TIERS[RANK_TIERS.length - 1].id);
+    expect(supreme.nextTier).toBeNull();
+    expect(supreme.progressPct).toBe(100);
   });
 });

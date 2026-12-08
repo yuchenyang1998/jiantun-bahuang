@@ -475,6 +475,12 @@ export interface HudSnapshot {
   qualityLevel: 'high' | 'medium' | 'low';
   leaderboard: LeaderboardEntry[];
   activeEventBanner: { title: string; subtitle: string; color: string } | null;
+  activeBoss: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    vulnerable: boolean;
+  } | null;
   topQualityTier: QualityTier;
   talentsCount: number;
   activeSynergies: Array<{
@@ -514,4 +520,5 @@ export interface MatchSummary {
   isNewRecord?: boolean;
   capturedBeasts?: Array<{ id: BeastId; name: string; shiny: boolean }>;
   completedBounties?: DailyBountyConfig[];
+  rankPromotedTo?: string;
 }

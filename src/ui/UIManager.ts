@@ -36,6 +36,7 @@ import {
   META_UPGRADES,
 } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
+import { evaluateRank } from '../config/ranks';
 import { SYNERGIES } from '../config/synergies';
 import { SWORD_TYPE_LIST, SWORD_TYPES } from '../config/swordTypes';
 import {
@@ -130,6 +131,10 @@ export class UIManager {
     timerText: HTMLElement;
     rankBox: HTMLElement;
     eventBanner: HTMLElement;
+    bossBar: HTMLElement | null;
+    bossName: HTMLElement | null;
+    bossFill: HTMLElement | null;
+    bossHpText: HTMLElement | null;
     dangerOverlay: HTMLElement;
     lowHpOverlay: HTMLElement;
     toastStack: HTMLElement;
@@ -408,6 +413,11 @@ export class UIManager {
 
     const claimableDaily = countClaimableDailyRewards(saveManager.getDailyState());
     const codexSummary = computeCodexSummary(save);
+    const myRankEval = evaluateRank({
+      bestPower: Math.max(survRec.bestPower, endRec.bestPower),
+      totalWins: survRec.wins + endRec.wins,
+      totalKills: save.totalKills,
+    });
     const deployedBeast = save.deployedBeastId ? save.beasts[save.deployedBeastId] : null;
     const loadoutParts: string[] = [];
     if (deployedBeast) {
@@ -442,6 +452,10 @@ export class UIManager {
                   <img src="${getCharacterPortraitUrl(char.id)}" alt="${char.name}" />
                 </span>
                 <span>${char.name}</span>
+              </button>
+              <button class="home-rank-chip" style="background:${myRankEval.tier.bgGradient};" data-action="open-codex-records" title="查看剑道段位与战绩">
+                <span>${myRankEval.tier.emblem}</span>
+                <span>${myRankEval.tier.short}</span>
               </button>
             </div>
             <div class="top-right-actions">
@@ -608,6 +622,15 @@ export class UIManager {
         </div>
 
         <div id="hud-event-banner" class="hud-event-banner" style="display:none;"></div>
+        <div id="hud-boss-bar" class="hud-boss-bar" style="display:none;">
+          <div class="hud-boss-head">
+            <span id="hud-boss-name" class="hud-boss-name">天劫剑皇</span>
+            <span id="hud-boss-hp-text" class="hud-boss-hp-text">100%</span>
+          </div>
+          <div class="hud-boss-track">
+            <div id="hud-boss-fill" class="hud-boss-fill" style="width:100%;"></div>
+          </div>
+        </div>
         <div id="hud-toasts" class="toast-stack"></div>
         <div id="hud-killstreak"></div>
         ${
@@ -685,6 +708,11 @@ export class UIManager {
           </div>
           <h2 class="ceremony-title" style="color:${r.victory ? '#b3720d' : '#b82a2a'};">${title}</h2>
           <div class="result-appraisal-pill">${this.getMatchAppraisal(r)}</div>
+          ${
+            r.rankPromotedTo
+              ? `<div class="rank-promote-banner">👑 剑道段位晋升 · 荣登「${r.rankPromotedTo}」！</div>`
+              : ''
+          }
           <p style="margin:6px 0 12px; font-size:12px; color:var(--ink-sub);">${subtitle}</p>
 
           <div class="stat-grid-2">
@@ -773,12 +801,15 @@ export class UIManager {
     }
 
     const myRankHtml = res.myRank
-      ? `
+      ? (() => {
+          const meTier = evaluateRank(res.myRank).tier;
+          return `
         <div class="global-rank-banner">
           <div>
             <div style="font-size:11px; color:var(--ink-sub);">我的全服排名</div>
-            <div style="font-size:16px; font-weight:900; color:var(--gold-ink); margin-top:2px;">
-              第 ${res.myRank.rank} 名 · ${escapeHtml(res.myRank.name)}
+            <div style="font-size:16px; font-weight:900; color:var(--gold-ink); margin-top:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span>第 ${res.myRank.rank} 名 · ${escapeHtml(res.myRank.name)}</span>
+              <span class="tier-mini-badge" style="background:${meTier.bgGradient};">${meTier.emblem}${meTier.short}</span>
             </div>
             <div style="font-size:10px; color:var(--ink-sub); margin-top:2px;">
               巅峰战力 ${res.myRank.bestPower} · ${res.myRank.totalWins}冠 · ${res.myRank.totalKills}斩
@@ -790,7 +821,8 @@ export class UIManager {
               : `<button class="mini-btn" style="padding:6px 10px;" data-action="global-open-bind">绑定道号</button>`
           }
         </div>
-      `
+      `;
+        })()
       : `
         <div class="global-rank-banner">
           <div>
@@ -816,6 +848,7 @@ export class UIManager {
         ${res.entries
           .map((entry) => {
             const topCls = entry.rank === 1 ? 'top1' : entry.rank === 2 ? 'top2' : entry.rank === 3 ? 'top3' : '';
+            const eTier = evaluateRank(entry).tier;
             return `
               <div class="roster-row ${entry.isMe ? 'me' : ''}">
                 <div style="display:flex; align-items:center; gap:8px; min-width:0;">
@@ -823,6 +856,7 @@ export class UIManager {
                   <div style="min-width:0;">
                     <div style="font-size:13px; font-weight:800; color:var(--ink-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                       ${escapeHtml(entry.name)}${entry.isMe ? '<span class="roster-tag me">你</span>' : ''}
+                      <span class="tier-mini-badge" style="background:${eTier.bgGradient};">${eTier.emblem}${eTier.short}</span>
                     </div>
                     <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">
                       ${entry.totalWins} 冠 · ${entry.totalKills} 斩
@@ -1540,17 +1574,42 @@ export class UIManager {
                         const allDailyDone = todayBounties.every(
                           (b) => (dailyState.progress[b.id] ?? 0) >= b.target
                         );
+                        const claimableCount = countClaimableDailyRewards(dailyState);
+                        const rankEval = evaluateRank({
+                          bestPower: Math.max(save.records.survival.bestPower, save.records.endless.bestPower),
+                          totalWins: save.records.survival.wins + save.records.endless.wins,
+                          totalKills: save.totalKills,
+                        });
                         return `
-                  <div class="daily-bounty-box">
+                  <div class="rank-ladder-card">
+                    <div class="row-between">
+                      <div style="display:flex; align-items:center; gap:9px;">
+                        <div class="rank-emblem-orb" style="background:${rankEval.tier.bgGradient};">${rankEval.tier.emblem}</div>
+                        <div>
+                          <div style="font-size:14px; font-weight:900; color:${rankEval.tier.color};">${rankEval.tier.name}</div>
+                          <div style="font-size:10.5px; color:var(--ink-sub); margin-top:1px;">
+                            剑道积分 ${rankEval.score}${rankEval.nextTier ? ` · 距「${rankEval.nextTier.name}」差 ${rankEval.pointsToNext} 分` : ' · 已登绝巅！'}
+                          </div>
+                        </div>
+                      </div>
+                      <span class="tier-mini-badge" style="background:${rankEval.tier.bgGradient}; font-size:11px; padding:3px 8px;">${rankEval.progressPct}%</span>
+                    </div>
+                    <div class="daily-prog-track" style="margin-top:8px;">
+                      <div class="daily-prog-fill" style="width:${rankEval.progressPct}%; background:${rankEval.tier.bgGradient};"></div>
+                    </div>
+                  </div>
+                  <div class="daily-bounty-box" style="margin-top:10px;">
                     <div class="row-between" style="margin-bottom:8px;">
                       <div>
                         <strong style="font-size:13px; color:var(--ink-main);">📜 每日仙令 · 悬赏任务</strong>
                         <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">每日零点刷新，全部完成领额外全勤宝箱</div>
                       </div>
                       ${
-                        dailyState.bonusClaimed
-                          ? `<span style="font-size:10.5px; color:var(--jade); font-weight:800;">全勤已领 ✓</span>`
-                          : `<button class="mini-btn" style="padding:5px 9px; font-size:10.5px;" data-action="claim-daily-bonus" ${allDailyDone ? '' : 'disabled'}>全勤 +${DAILY_ALL_CLEAR_BONUS}石</button>`
+                        claimableCount >= 2
+                          ? `<button class="mini-btn" style="padding:5px 9px; font-size:10.5px;" data-action="claim-all-bounties">一键全领 (${claimableCount})</button>`
+                          : dailyState.bonusClaimed
+                            ? `<span style="font-size:10.5px; color:var(--jade); font-weight:800;">全勤已领 ✓</span>`
+                            : `<button class="mini-btn" style="padding:5px 9px; font-size:10.5px;" data-action="claim-daily-bonus" ${allDailyDone ? '' : 'disabled'}>全勤 +${DAILY_ALL_CLEAR_BONUS}石</button>`
                       }
                     </div>
                     <div class="daily-bounty-list">
@@ -2277,6 +2336,14 @@ export class UIManager {
             }
             break;
           }
+          case 'claim-all-bounties': {
+            if (saveManager.claimAllDailyBounties() > 0) {
+              soundEngine.playBreakthrough();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
           case 'claim-codex': {
             const cid = el.dataset.id;
             if (cid && saveManager.claimCodexMilestone(cid) > 0) {
@@ -2437,6 +2504,10 @@ export class UIManager {
           timerText: q('hud-timer')!,
           rankBox: q('hud-rank')!,
           eventBanner: q('hud-event-banner')!,
+          bossBar: q('hud-boss-bar'),
+          bossName: q('hud-boss-name'),
+          bossFill: q('hud-boss-fill'),
+          bossHpText: q('hud-boss-hp-text'),
           dangerOverlay: q('hud-danger')!,
           lowHpOverlay: q('hud-lowhp')!,
           toastStack: q('hud-toasts')!,
@@ -2564,6 +2635,21 @@ export class UIManager {
       `;
     } else {
       r.eventBanner.style.display = 'none';
+    }
+
+    if (r.bossBar && r.bossName && r.bossFill && r.bossHpText) {
+      if (snap.activeBoss) {
+        const pct = Math.max(0, Math.min(100, Math.round((snap.activeBoss.hp / Math.max(1, snap.activeBoss.maxHp)) * 100)));
+        r.bossBar.style.display = 'block';
+        r.bossBar.classList.toggle('vulnerable', snap.activeBoss.vulnerable);
+        r.bossName.textContent = snap.activeBoss.vulnerable
+          ? `👹 ${snap.activeBoss.name} · [破绽 易伤+35%]`
+          : `👹 ${snap.activeBoss.name}`;
+        r.bossFill.style.width = `${pct}%`;
+        r.bossHpText.textContent = `${snap.activeBoss.hp}/${snap.activeBoss.maxHp}`;
+      } else {
+        r.bossBar.style.display = 'none';
+      }
     }
 
     this.prevDashCooling = this.patchCooldown(r.dashBtn, r.dashCd, snap.dashCdRatio, snap.dashCdSec, this.prevDashCooling);
