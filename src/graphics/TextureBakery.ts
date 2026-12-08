@@ -22,6 +22,8 @@ const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
   su_hanyue: 'ribbon',
   lei_zhenzi: 'crown',
   chi_yuan: 'wild',
+  bai_wuxia: 'ribbon',
+  mo_yuan: 'crown',
 };
 
 const portraitUrlCache = new Map<string, string>();
@@ -2664,7 +2666,7 @@ export class TextureBakery {
       ctx.fill();
       ctx.stroke();
       drawCuteEyes(cy + 14, 7.5, '#ffbe33');
-    } else {
+    } else if (id === 'blood_bat') {
       // blood_bat (幽冥妖蝠) — wide crimson-violet bat wings + cute fangs!
       for (const s of [-1, 1]) {
         ctx.fillStyle = '#6b1840';
@@ -2690,7 +2692,6 @@ export class TextureBakery {
       ctx.ellipse(cx, cy + 2, 22, 21, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Pointy bat ears
       for (const s of [-1, 1]) {
         ctx.fillStyle = '#8c1444';
         ctx.beginPath();
@@ -2702,7 +2703,6 @@ export class TextureBakery {
         ctx.stroke();
       }
       drawCuteEyes(cy - 2, 9, '#ff3b6b');
-      // Tiny cute white fangs
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.moveTo(cx - 6, cy + 8);
@@ -2713,6 +2713,148 @@ export class TextureBakery {
       ctx.lineTo(cx + 6, cy + 8);
       ctx.closePath();
       ctx.fill();
+    } else if (id === 'jade_deer') {
+      // 碧玉灵鹿 — luminous jade fawn with golden blooming spirit antlers!
+      ctx.strokeStyle = '#d49a2a';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 10, cy - 18);
+        ctx.quadraticCurveTo(cx + s * 22, cy - 34, cx + s * 28, cy - 42);
+        ctx.moveTo(cx + s * 19, cy - 30);
+        ctx.lineTo(cx + s * 12, cy - 40);
+        ctx.stroke();
+        // Little spirit blossom buds on antlers
+        ctx.fillStyle = '#ff9ec4';
+        ctx.beginPath();
+        ctx.arc(cx + s * 28, cy - 42, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bg = ctx.createRadialGradient(cx - 6, cy - 10, 4, cx, cy, 32);
+      bg.addColorStop(0, '#e8fff2');
+      bg.addColorStop(0.55, '#58e89e');
+      bg.addColorStop(1, '#18754b');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#103b28';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 14, 21, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 5, 22, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cute deer ears
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#8affc4';
+        ctx.beginPath();
+        ctx.ellipse(cx + s * 23, cy - 10, 8, 5, s * -0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawCuteEyes(cy - 4, 9, '#24a86b');
+      // Golden forehead jade leaf
+      ctx.fillStyle = '#ffe878';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 15, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'iron_tiger') {
+      // 镇岳玄虎 — fierce chibi Golden White-Tiger with "王" forehead mark!
+      const bg = ctx.createRadialGradient(cx - 6, cy - 8, 4, cx, cy, 34);
+      bg.addColorStop(0, '#fff7d6');
+      bg.addColorStop(0.55, '#ffb845');
+      bg.addColorStop(1, '#9e4e10');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#2e1606';
+      ctx.lineWidth = 3.2;
+      // Round tiger ears
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(cx + s * 20, cy - 22, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 14, 24, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 4, 27, 23, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cheek stripes & forehead 王 stripes
+      ctx.strokeStyle = '#3d1c08';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 19);
+      ctx.lineTo(cx + 6, cy - 19);
+      ctx.moveTo(cx - 5, cy - 14);
+      ctx.lineTo(cx + 5, cy - 14);
+      ctx.moveTo(cx, cy - 22);
+      ctx.lineTo(cx, cy - 12);
+      ctx.stroke();
+      drawCuteEyes(cy - 2, 10.5, '#ff5c1a');
+      // White muzzle
+      ctx.fillStyle = '#fff9e6';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 8, 11, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // celestial_dragon (太初应龙) — Mythic golden-cyan winged dragon with glowing pearl!
+      // Radiant sky-gold celestial wings
+      for (const s of [-1, 1]) {
+        const wg = ctx.createLinearGradient(cx, cy - 20, cx + s * 48, cy + 14);
+        wg.addColorStop(0, '#fff5b8');
+        wg.addColorStop(0.55, '#64f2ff');
+        wg.addColorStop(1, '#2678b8');
+        ctx.fillStyle = wg;
+        ctx.strokeStyle = '#18304d';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 10, cy);
+        ctx.quadraticCurveTo(cx + s * 48, cy - 36, cx + s * 50, cy - 2);
+        ctx.quadraticCurveTo(cx + s * 36, cy + 18, cx + s * 12, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Coiled golden dragon body + head
+      const bg = ctx.createRadialGradient(cx - 5, cy - 10, 4, cx, cy, 34);
+      bg.addColorStop(0, '#fffbe0');
+      bg.addColorStop(0.5, '#ffd44d');
+      bg.addColorStop(1, '#c46c10');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#3b1e06';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 13, 24, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 5, 25, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Imperial jade dragon horns
+      ctx.strokeStyle = '#5cf0ff';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 9, cy - 22);
+        ctx.quadraticCurveTo(cx + s * 18, cy - 42, cx + s * 24, cy - 44);
+        ctx.stroke();
+      }
+      // Floating dragon pearl above head
+      ctx.fillStyle = '#7ef7ff';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 34, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(cy - 4, 10, '#38d8ff');
     }
 
     ctx.restore();

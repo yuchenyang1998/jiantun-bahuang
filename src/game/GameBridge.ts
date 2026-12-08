@@ -10,6 +10,8 @@ export interface MerchantEventPayload {
   soulCoins: number;
   hp: number;
   maxHp: number;
+  rerollCost: number;
+  discountPct: number;
   offers: MerchantOffer[];
 }
 
@@ -52,6 +54,7 @@ type ListenerMap = {
   selectTalent: (talentId: string) => void;
   rerollBreakthrough: () => void;
   merchantBuy: (offerId: string) => void;
+  merchantReroll: () => void;
   merchantClose: () => void;
   setPaused: (paused: boolean) => void;
   quitMatch: () => void;

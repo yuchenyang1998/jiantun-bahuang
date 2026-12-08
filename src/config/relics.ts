@@ -1,5 +1,7 @@
 import type { MerchantOffer, RelicConfig, RelicId } from '../types';
 
+export const MERCHANT_REROLL_COST = 20;
+
 export const RELICS: Record<RelicId, RelicConfig> = {
   phoenix_doll: {
     id: 'phoenix_doll',
@@ -69,12 +71,13 @@ export const RELICS: Record<RelicId, RelicConfig> = {
 
 export const RELIC_LIST: readonly RelicConfig[] = Object.values(RELICS);
 
-export function rollMerchantOffers(ownedRelics: RelicId[]): MerchantOffer[] {
+export function rollMerchantOffers(ownedRelics: RelicId[], discountMult = 1): MerchantOffer[] {
   const pool = RELIC_LIST.filter((r) => !ownedRelics.includes(r.id));
   const shuffled = [...pool].sort(() => Math.random() - 0.5);
   const offers: MerchantOffer[] = [];
+  const price = (base: number) => Math.max(12, Math.round(base * discountMult));
 
-  // Slot 1 & 2: Soul-coin Relic purchases (fallback to High-Tier Divine Sword pack if all relics owned)
+  // Slot 1 & 2: Soul-coin Relic purchases (fallback to repeatable Temper ATK & Tier-4 Sword Pack!)
   for (let i = 0; i < 2; i++) {
     const r = shuffled[i];
     if (r) {
@@ -86,22 +89,32 @@ export function rollMerchantOffers(ownedRelics: RelicId[]): MerchantOffer[] {
         desc: r.desc,
         color: r.color,
         costType: 'souls',
-        costValue: r.costSouls,
+        costValue: price(r.costSouls),
+      });
+    } else if (i === 0) {
+      offers.push({
+        offerId: `temper_atk_${Math.floor(Math.random() * 9999)}`,
+        kind: 'temper_atk',
+        title: '玄火淬剑丹',
+        desc: '本局永久提升 +12% 全剑攻击与 +24 最大气血（可无限叠加）',
+        color: '#ff9654',
+        costType: 'souls',
+        costValue: price(36),
       });
     } else {
       offers.push({
-        offerId: `sword_pack_${i}`,
+        offerId: `sword_pack_${Math.floor(Math.random() * 9999)}`,
         kind: 'sword_pack',
         title: '天品神兵匣',
         desc: '立即获得 2 把天品(4阶)元素飞剑，直接冲刺流派觉醒',
         color: '#ffd859',
         costType: 'souls',
-        costValue: 45,
+        costValue: price(45),
       });
     }
   }
 
-  // Slot 3: Slay-the-Spire style Blood Pact! Sacrifice 30% HP for a free Legendary Relic or Divine Sword!
+  // Slot 3: Slay-the-Spire style Blood Pact! Sacrifice 30% HP for a free Relic or Divine Sword!
   const bloodRelic = shuffled[2];
   if (bloodRelic) {
     offers.push({
@@ -116,7 +129,7 @@ export function rollMerchantOffers(ownedRelics: RelicId[]): MerchantOffer[] {
     });
   } else {
     offers.push({
-      offerId: 'blood_divine_sword',
+      offerId: `blood_divine_sword_${Math.floor(Math.random() * 9999)}`,
       kind: 'divine_sword',
       title: '血契 · 绝世神剑',
       desc: '献祭 30% 当前生命，当场铸成 1 把神品(6阶)元素神兵！',

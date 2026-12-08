@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
-import { BEAST_LIST, BEASTS, computeWorkforceBattleBonuses } from '../config/beasts';
+import { BEASTS, computeWorkforceBattleBonuses, rollWildBeastId } from '../config/beasts';
 import { getCharacterById } from '../config/characters';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
-import { RELICS, rollMerchantOffers } from '../config/relics';
+import { MERCHANT_REROLL_COST, RELICS, rollMerchantOffers } from '../config/relics';
 import { SYNERGIES, type ActiveSynergy } from '../config/synergies';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
@@ -13,6 +13,7 @@ import { getBeastTextureKey, getCultivatorTextureKey, getSwordTextureKey, Textur
 import { cloudSaveService } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
 import type {
+  ArtifactId,
   BeastId,
   DifficultyId,
   GameModeId,
@@ -218,6 +219,10 @@ export class BattleScene extends Phaser.Scene {
   private currentMerchantOffers: MerchantOffer[] = [];
   private pendingMerchantBreakthrough: number | null = null;
   private merchantSpawnTimer = 24;
+  private equippedArtifactLevels: Partial<Record<ArtifactId, number>> = {};
+  private artifactSheathTimer = 0;
+  private artifactSoulBellCd = 0;
+  private wanjianBeastFrenzyTimer = 0;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
   private lastBreakthroughIds: string[] = [];
@@ -429,6 +434,7 @@ export class BattleScene extends Phaser.Scene {
       gameBridge.on('selectTalent', (id) => this.handleTalentPicked(id)),
       gameBridge.on('rerollBreakthrough', () => this.handleRerollBreakthrough()),
       gameBridge.on('merchantBuy', (offerId) => this.handleMerchantBuy(offerId)),
+      gameBridge.on('merchantReroll', () => this.handleMerchantReroll()),
       gameBridge.on('merchantClose', () => this.handleMerchantClose()),
       gameBridge.on('setPaused', (p) => this.setMatchPaused(p)),
       gameBridge.on('quitMatch', () => this.stopMatchToMenu()),
@@ -892,7 +898,19 @@ export class BattleScene extends Phaser.Scene {
 
     const charCfg = getCharacterById(payload.characterId);
     const meta = save.metaUpgrades;
-    const workBonuses = computeWorkforceBattleBonuses(save.beasts, save.workStations);
+    const ascLv = save.characterLevels[charCfg.id] ?? 0;
+    this.soulCoins = (meta.startingSouls ?? 0) * 10;
+    this.equippedArtifactLevels = {};
+    for (const aid of save.equippedArtifacts) {
+      const lv = save.artifacts[aid] ?? 0;
+      if (lv > 0) this.equippedArtifactLevels[aid] = lv;
+    }
+    const sheathLv = this.getArtifactLv('sword_sheath');
+    this.artifactSheathTimer = sheathLv > 0 ? Math.max(4, 12.4 - sheathLv * 1.2) : 0;
+    this.artifactSoulBellCd = 0;
+    this.wanjianBeastFrenzyTimer = 0;
+
+    const workBonuses = computeWorkforceBattleBonuses(save.beasts, save.workStations, save.workStationLevels);
 
     // Spawn player near a comfortable mid-ring spot
     const pAngle = Math.random() * Math.PI * 2;
@@ -909,29 +927,47 @@ export class BattleScene extends Phaser.Scene {
         maxHpLv: meta.maxHp,
         orbitSpeedLv: meta.orbitSpeed,
         magnetLv: meta.magnet,
+        critRateLv: meta.critRate ?? 0,
+        skillHasteLv: meta.skillHaste ?? 0,
+        ascensionLv: ascLv,
       },
       maxVisualSwords: this.perfMonitor.getMaxVisualSwords(true),
     });
-    // Apply Cave Abode Spirit Beast Workforce passive buffs!
+    // Apply Cave Abode Spirit Beast Workforce & Artifact passive buffs!
     if (workBonuses.maxHpFlat > 0) {
       this.player.maxHp += workBonuses.maxHpFlat;
       this.player.hp = this.player.maxHp;
     }
     if (workBonuses.speedPct > 0) this.player.moveSpeedMult += workBonuses.speedPct;
     if (workBonuses.orbitSpeedPct > 0) this.player.orbitSpeedMult += workBonuses.orbitSpeedPct;
-    if (workBonuses.atkPct > 0) {
-      this.player.atkMult += workBonuses.atkPct;
-      this.player.formation.refreshStats(this.player.getStatModifiers());
-    }
+    if (workBonuses.magnetPct > 0) this.player.magnetMult += workBonuses.magnetPct;
+    if (workBonuses.critDmgPct > 0) this.player.critDamageMult += workBonuses.critDmgPct;
+    if (workBonuses.atkPct > 0) this.player.atkMult += workBonuses.atkPct;
+    if (sheathLv > 0) this.player.atkMult += 0.1 + sheathLv * 0.04;
+    this.player.formation.refreshStats(this.player.getStatModifiers());
+
     for (let b = 0; b < workBonuses.bonusStartSwords; b++) {
       this.player.addSword(2, rollSwordElement(0.75), 1);
     }
+    for (let b = 0; b < workBonuses.bonusTier3Swords; b++) {
+      this.player.addSword(3, rollSwordElement(0.9), 1);
+    }
     this.cultivators.push(this.player);
 
-    // Spawn player's Deployed Companion Spirit Beast from Cave Abode!
+    // Spawn player's Deployed Companion Spirit Beast (+ 2nd highest-star beast if 山海万妖幡 equipped!)
+    const deployedIds: BeastId[] = [];
     if (save.deployedBeastId && save.beasts[save.deployedBeastId]) {
       const owned = save.beasts[save.deployedBeastId]!;
       this.addCompanionBeast(owned.id, owned.shiny, owned.stars);
+      deployedIds.push(owned.id);
+    }
+    if (this.getArtifactLv('beast_banner') > 0) {
+      const extraCandidates = Object.values(save.beasts)
+        .filter((b): b is NonNullable<typeof b> => Boolean(b && b.count > 0 && !deployedIds.includes(b.id)))
+        .sort((a, b) => b.stars - a.stars || Number(b.shiny) - Number(a.shiny));
+      if (extraCandidates[0]) {
+        this.addCompanionBeast(extraCandidates[0].id, extraCandidates[0].shiny, extraCandidates[0].stars);
+      }
     }
 
     // Record starting sword discoveries
@@ -1000,11 +1036,14 @@ export class BattleScene extends Phaser.Scene {
       ? 22 + powerScaleLevel * 5 + Math.max(0, diffCfg.aiBonusSwords)
       : 5 + Math.floor(Math.random() * 4) + powerScaleLevel * 3 + diffCfg.aiBonusSwords;
     const swordCount = Math.max(3, rawSwordCount);
+    const diffQBonus = this.difficulty === 'immortal' ? 2 : this.difficulty === 'master' ? 1 : 0;
+    const diffLuck = this.difficulty === 'immortal' ? 0.85 : this.difficulty === 'master' ? 0.4 : 0;
+    const diffElRate = this.difficulty === 'immortal' ? 0.42 : this.difficulty === 'master' ? 0.25 : 0.1;
     const minQ = Math.min(4, Math.max(diffCfg.aiMinQuality, Math.floor(powerScaleLevel / 2))) as QualityTier;
-    const maxQ = Math.min(6, 2 + powerScaleLevel + (this.difficulty === 'master' ? 1 : 0)) as QualityTier;
+    const maxQ = Math.min(6, 2 + powerScaleLevel + diffQBonus) as QualityTier;
     for (let i = 0; i < swordCount; i++) {
-      const q = rollQualityTier(isBoss ? 1.4 : powerScaleLevel * 0.35 + (this.difficulty === 'master' ? 0.4 : 0), minQ, maxQ);
-      const el = rollSwordElement(isBoss ? 0.45 : this.difficulty === 'master' ? 0.25 : 0.1);
+      const q = rollQualityTier(isBoss ? 1.4 : powerScaleLevel * 0.35 + diffLuck, minQ, maxQ);
+      const el = rollSwordElement(isBoss ? 0.5 : diffElRate);
       ai.addSword(q, el);
     }
 
@@ -1154,6 +1193,14 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.vibrate(15);
       this.spawnShockwave(this.player.x, this.player.y, ch?.primaryInt ?? 0x62e8dc, 1.3);
 
+      // 乾坤遁空符 artifact: post-dash speed surge + CC immunity!
+      const voidLv = this.getArtifactLv('void_talisman');
+      if (voidLv > 0) {
+        const dur = 1.75 + voidLv * 0.45;
+        this.player.windBoostTimer = Math.max(this.player.windBoostTimer, dur);
+        this.player.voidImmuneTimer = Math.max(this.player.voidImmuneTimer, dur);
+      }
+
       // Lei Zhenzi signature OR 九霄引雷诏 relic: strike nearby enemies with lightning on dash!
       if (ch?.signatureId === 'thunder_blink' || this.hasRelic('dash_thunder')) {
         const showDmg = saveManager.get().settings.showDamageNumbers;
@@ -1214,7 +1261,11 @@ export class BattleScene extends Phaser.Scene {
               ? '360范围冰封减速60% · 八方冰锥'
               : sig === 'thunder_blink'
                 ? '5道天雷轰顶 · 召唤2把天品雷剑'
-                : '血狱魔神 · 攻+75% · 32%吸血 · 免控',
+                : sig === 'taiji_mirror'
+                  ? '55%超级太极盾 · 震退敌阵 · 护盾反伤65%'
+                  : sig === 'wanjian_emperor'
+                    ? '12道帝剑齐射 · 灵兽瞬间刷新且伤害翻倍'
+                    : '血狱魔神 · 攻+75% · 32%吸血 · 免控',
         accent: ch.primaryHex,
       });
     }
@@ -1309,6 +1360,53 @@ export class BattleScene extends Phaser.Scene {
       if (latestRealmUp !== null && this.matchRunning) {
         this.triggerPlayerBreakthrough(latestRealmUp);
       }
+    } else if (sig === 'taiji_mirror') {
+      // 白无瑕 · 太极阴阳阵: 55% maxHp super shield + massive radial knockback + 8 Taiji sword waves!
+      const shieldAdd = Math.round(this.player.maxHp * 0.55);
+      this.player.shieldMaxHp = Math.max(this.player.shieldMaxHp, shieldAdd);
+      this.player.shieldHp = Math.min(this.player.shieldMaxHp, this.player.shieldHp + shieldAdd);
+      this.player.shieldTimer = Math.max(this.player.shieldTimer, 4.0);
+      this.spawnShockwave(this.player.x, this.player.y, 0xffe38c, 4.2);
+      this.spawnShockwave(this.player.x, this.player.y, 0xd8f4ff, 2.8);
+      this.spawnDamageText(this.player.x, this.player.y - 36, `☯护盾+${shieldAdd}`, '#ffe896');
+      for (const t of this.cultivators) {
+        if (!this.matchRunning || !t.alive || t.isPlayer) continue;
+        const dx = t.x - this.player.x;
+        const dy = t.y - this.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 340 && d > 1) {
+          t.applyKnockback((dx / d) * 340, (dy / d) * 340);
+          const dmg = 26 + this.player.realmIndex * 10;
+          t.takeDirectDamage(dmg);
+          t.triggerHitFlash();
+          if (showDmg) this.spawnDamageText(t.x, t.y - 22, `☯-${dmg}`, '#ffe896');
+          if (t.hp <= 0 && t.alive) {
+            t.alive = false;
+            this.handleCultivatorDeath(t, this.player);
+          }
+        }
+      }
+      this.emitBurstProjectiles(
+        [-1.12, -0.8, -0.48, -0.16, 0.16, 0.48, 0.8, 1.12],
+        32 + this.player.realmIndex * 12,
+        800,
+        0xffe38c
+      );
+    } else if (sig === 'wanjian_emperor') {
+      // 墨渊 · 万剑归宗: 12 radial imperial slashes + reset all squad beast CDs + 4.5s 2x beast frenzy!
+      this.wanjianBeastFrenzyTimer = 4.5;
+      for (const cb of this.squadBeasts) {
+        cb.cd = 0;
+        this.spawnShockwave(cb.x, cb.y, 0xffd84d, 1.5);
+      }
+      this.spawnShockwave(this.player.x, this.player.y, 0xffd84d, 4.4);
+      this.spawnSparkBurst(this.player.x, this.player.y, 0xd48cff, 26);
+      this.spawnDamageText(this.player.x, this.player.y - 40, '⚔万剑归宗！', '#ffe46b');
+      const fan12: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        fan12.push((i / 12) * Math.PI * 2);
+      }
+      this.emitBurstProjectiles(fan12, 40 + this.player.realmIndex * 14, 860, 0xffcf54);
     } else {
       // 赤渊 · 修罗血狱: Demon transformation + 8 crimson-gold wide blood slashes + ongoing AoE burn aura!
       this.crimsonBurnTick = 0.25;
@@ -1571,6 +1669,7 @@ export class BattleScene extends Phaser.Scene {
     this.updateBossSkills(dt);
     this.updateBossTelegraphs(dt);
     this.updateRelicState(dt);
+    this.updateEquippedArtifacts(dt);
     this.updateWildBeasts(dt);
     this.updateSquadBeasts(dt);
     this.updateSwordRain(dt);
@@ -1665,17 +1764,23 @@ export class BattleScene extends Phaser.Scene {
           soundEngine.playClash(1.4);
           this.cameras.main.shake(80, 0.003);
         }
-        // 玄龟反甲壳 relic: reflect 45% of direct body damage taken by player!
+        // 玄龟反甲壳 relic (45%) & 白无瑕 太极护盾 (65%) damage reflection!
+        const hasTaijiReflect =
+          this.player?.alive &&
+          this.player.character?.signatureId === 'taiji_mirror' &&
+          this.player.shieldActive;
+        const reflectRatio =
+          (this.hasRelic('thorn_shell') ? 0.45 : 0) + (hasTaijiReflect ? 0.65 : 0);
         if (
           this.player?.alive &&
           ev.damage &&
-          ev.color === 0xff4d6d &&
-          this.hasRelic('thorn_shell') &&
-          Math.hypot(ev.x - this.player.x, ev.y - this.player.y) < 60
+          reflectRatio > 0 &&
+          Math.hypot(ev.x - this.player.x, ev.y - this.player.y) < 60 &&
+          (ev.color === 0xff4d6d || (ev.shieldBlocked ?? 0) > 0)
         ) {
-          const reflectDmg = Math.max(6, Math.round(ev.damage * 0.45));
+          const reflectDmg = Math.max(8, Math.round(ev.damage * Math.min(1.0, reflectRatio)));
           let nearestAttacker: CultivatorEntity | null = null;
-          let bestD = 200;
+          let bestD = 220;
           for (const c of this.cultivators) {
             if (!c.alive || c.isPlayer) continue;
             const d = Math.hypot(c.x - this.player.x, c.y - this.player.y);
@@ -1687,8 +1792,15 @@ export class BattleScene extends Phaser.Scene {
           if (nearestAttacker) {
             nearestAttacker.takeDirectDamage(reflectDmg);
             nearestAttacker.triggerHitFlash();
-            this.spawnShockwave(this.player.x, this.player.y, 0x7ef7a8, 0.85);
-            if (showDmg) this.spawnDamageText(nearestAttacker.x, nearestAttacker.y - 24, `反伤-${reflectDmg}`, '#7ef7a8');
+            this.spawnShockwave(this.player.x, this.player.y, hasTaijiReflect ? 0xffe38c : 0x7ef7a8, 0.9);
+            if (showDmg) {
+              this.spawnDamageText(
+                nearestAttacker.x,
+                nearestAttacker.y - 24,
+                `${hasTaijiReflect ? '☯反震' : '反伤'}-${reflectDmg}`,
+                hasTaijiReflect ? '#ffe896' : '#7ef7a8'
+              );
+            }
             if (nearestAttacker.hp <= 0 && nearestAttacker.alive) {
               nearestAttacker.alive = false;
               this.handleCultivatorDeath(nearestAttacker, this.player);
@@ -1700,8 +1812,8 @@ export class BattleScene extends Phaser.Scene {
           this.spawnDamageText(
             ev.x,
             ev.y - 16,
-            isBlocked ? `盾-${ev.damage}` : `-${ev.damage}`,
-            isBlocked ? '#7ef6ff' : ev.color === 0xff4d6d ? '#ff627d' : '#ffe07d'
+            isBlocked ? `盾-${ev.damage}` : ev.isCrit ? `💥暴击-${ev.damage}` : `-${ev.damage}`,
+            isBlocked ? '#7ef6ff' : ev.color === 0xff4d6d ? '#ff627d' : ev.isCrit ? '#ff9d3b' : '#ffe07d'
           );
         }
       }
@@ -1818,8 +1930,10 @@ export class BattleScene extends Phaser.Scene {
         this.killStreak += 1;
         this.killStreakTimer = 12;
 
-        // Earn Soul Coins (战功灵魄) for Wandering Merchant & Tower Defense building!
-        this.addSoulCoins(victim.isBoss ? 50 : wasLeader ? 32 : 18);
+        // Earn Soul Coins (战功灵魄) for Wandering Merchant (+ 招财金蟾 bonus!)
+        const toadLv = this.getArtifactLv('golden_toad');
+        const toadBonus = toadLv > 0 ? 4 + toadLv * 2 : 0;
+        this.addSoulCoins((victim.isBoss ? 50 : wasLeader ? 32 : 18) + toadBonus);
 
         // 噬魂魔戒 (kill_giant) relic: permanent +6% atk & +12 maxHp per kill!
         if (this.hasRelic('kill_giant')) {
@@ -1995,6 +2109,15 @@ export class BattleScene extends Phaser.Scene {
                 collector.healHp(healAmt);
                 this.spawnShockwave(collector.x, collector.y, 0x62f5c0, 1.3);
                 this.spawnDamageText(collector.x + 14, collector.y - 22, `🌿+${healAmt}`, '#62f5c0');
+              }
+              const pearlLv = this.getArtifactLv('spirit_pearl');
+              if (pearlLv > 0) {
+                const pct = 0.06 + pearlLv * 0.02;
+                const pHeal = Math.round(collector.maxHp * pct);
+                collector.healHp(pHeal);
+                collector.shieldMaxHp = Math.max(collector.shieldMaxHp, Math.round(collector.maxHp * 0.45));
+                collector.shieldHp = Math.min(collector.shieldMaxHp, collector.shieldHp + pHeal);
+                collector.shieldTimer = Math.max(collector.shieldTimer, 2.2);
               }
               this.spawnShockwave(collector.x, collector.y, qCfg.colorInt, 1.6);
               gameBridge.emit('toast', {
@@ -3070,6 +3193,67 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private getArtifactLv(id: ArtifactId): number {
+    return this.equippedArtifactLevels[id] ?? 0;
+  }
+
+  private getMerchantDiscountMult(): number {
+    const toadLv = this.getArtifactLv('golden_toad');
+    return toadLv > 0 ? Math.max(0.6, 1 - (0.1 + toadLv * 0.04)) : 1;
+  }
+
+  private updateEquippedArtifacts(dt: number): void {
+    const p = this.player;
+    if (!p?.alive) return;
+    if (this.wanjianBeastFrenzyTimer > 0) {
+      this.wanjianBeastFrenzyTimer = Math.max(0, this.wanjianBeastFrenzyTimer - dt);
+    }
+
+    // 诛仙剑鞘: periodically forge a free Spirit/Mystic elemental sword right into formation!
+    const sheathLv = this.getArtifactLv('sword_sheath');
+    if (sheathLv > 0) {
+      this.artifactSheathTimer -= dt;
+      if (this.artifactSheathTimer <= 0) {
+        this.artifactSheathTimer = Math.max(4, 12.4 - sheathLv * 1.2);
+        const q: QualityTier = sheathLv >= 4 ? 2 : 1;
+        const el = rollSwordElement(0.7);
+        const res = p.addSword(q, el, 1);
+        saveManager.recordDiscovery(q, el);
+        this.announceSynergies(res.newSynergies);
+        this.spawnSparkBurst(p.x, p.y, 0xffd65c, 8);
+        if (res.realmUp !== null) {
+          this.triggerPlayerBreakthrough(res.realmUp);
+        }
+      }
+    }
+
+    // 太虚镇魂钟: auto-shockwave + knockback + emergency shield when HP drops below 35%!
+    const bellLv = this.getArtifactLv('soul_bell');
+    if (bellLv > 0) {
+      if (this.artifactSoulBellCd > 0) {
+        this.artifactSoulBellCd = Math.max(0, this.artifactSoulBellCd - dt);
+      } else if (p.hp < p.maxHp * 0.35) {
+        this.artifactSoulBellCd = Math.max(12, 31 - bellLv * 3);
+        const shieldAdd = Math.round(p.maxHp * (0.26 + bellLv * 0.06));
+        p.shieldMaxHp = Math.max(p.shieldMaxHp, shieldAdd);
+        p.shieldHp = Math.min(p.shieldMaxHp, p.shieldHp + shieldAdd);
+        p.shieldTimer = Math.max(p.shieldTimer, 3.6);
+        this.spawnShockwave(p.x, p.y, 0xc094ff, 3.4);
+        soundEngine.playShield();
+        for (const c of this.cultivators) {
+          if (!c.alive || c.isPlayer) continue;
+          const dx = c.x - p.x;
+          const dy = c.y - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 300 && d > 1) {
+            c.applyKnockback((dx / d) * 320, (dy / d) * 320);
+          }
+        }
+        this.spawnDamageText(p.x, p.y - 38, `🔔镇魂护盾+${shieldAdd}`, '#d2b4ff');
+      }
+    }
+  }
+
   private hasRelic(id: RelicId): boolean {
     return this.ownedRelics.includes(id);
   }
@@ -3083,7 +3267,7 @@ export class BattleScene extends Phaser.Scene {
 
   private spawnWildBeast(): void {
     if (this.wildBeasts.length >= 4) return;
-    const cfg = BEAST_LIST[Math.floor(Math.random() * BEAST_LIST.length)];
+    const cfg = BEASTS[rollWildBeastId()];
     const shiny = Math.random() < 0.14;
     const safeR = Math.max(320, this.safeZoneRadius * 0.78);
     let bx = 0;
@@ -3323,8 +3507,13 @@ export class BattleScene extends Phaser.Scene {
     const p = this.player;
     if (!p?.alive || this.squadBeasts.length === 0) return;
     const showDmg = saveManager.get().settings.showDamageNumbers;
-    const bellCdMult = this.hasRelic('beast_bell') ? 0.65 : 1;
-    const bellDmgMult = this.hasRelic('beast_bell') ? 1.4 : 1;
+    const bannerLv = this.getArtifactLv('beast_banner');
+    const bannerCdMult = bannerLv > 0 ? Math.max(0.65, 1 - bannerLv * 0.04) : 1;
+    const bannerDmgMult = bannerLv > 0 ? 1 + (0.1 + bannerLv * 0.12) : 1;
+    const emperorDmgMult = p.character?.signatureId === 'wanjian_emperor' ? 1.35 : 1;
+    const frenzyMult = this.wanjianBeastFrenzyTimer > 0 ? 2.0 : 1;
+    const bellCdMult = (this.hasRelic('beast_bell') ? 0.65 : 1) * bannerCdMult;
+    const bellDmgMult = (this.hasRelic('beast_bell') ? 1.4 : 1) * bannerDmgMult * emperorDmgMult * frenzyMult;
 
     for (let i = 0; i < this.squadBeasts.length; i++) {
       const cb = this.squadBeasts[i];
@@ -3357,6 +3546,15 @@ export class BattleScene extends Phaser.Scene {
         p.shieldTimer = Math.max(p.shieldTimer, 2.5);
         this.spawnShockwave(cb.x, cb.y, 0x52e8a8, 1.3);
         if (showDmg) this.spawnDamageText(p.x, p.y - 26, `🐢+${healAmt}`, '#62f5b8');
+        continue;
+      }
+      if (cb.beastId === 'jade_deer') {
+        cb.cd = cfg.skillCooldown * bellCdMult;
+        const healAmt = Math.round(p.maxHp * 0.1 * starMult);
+        p.healHp(healAmt);
+        p.windBoostTimer = Math.max(p.windBoostTimer, 2.2);
+        this.spawnShockwave(cb.x, cb.y, 0x6bff9c, 1.45);
+        if (showDmg) this.spawnDamageText(p.x, p.y - 26, `🦌+${healAmt} 极速`, '#6bff9c');
         continue;
       }
 
@@ -3413,6 +3611,44 @@ export class BattleScene extends Phaser.Scene {
         p.healHp(drain);
         this.spawnVampireOrb(target.x, target.y, p.x, p.y);
         if (showDmg) this.spawnDamageText(target.x, target.y - 20, `🦇-${baseDmg}`, '#ff5c94');
+      } else if (cb.beastId === 'iron_tiger') {
+        const tigerDmg = Math.round(baseDmg * 1.28);
+        this.spawnShockwave(target.x, target.y, 0xffbe4d, 1.6);
+        this.spawnSparkBurst(target.x, target.y, 0xffe496, 10);
+        for (const t of enemies) {
+          if (!this.matchRunning || !t.alive) break;
+          if (Math.hypot(t.x - target.x, t.y - target.y) <= 110) {
+            t.takeDirectDamage(tigerDmg);
+            t.triggerHitFlash();
+            const dx = t.x - cb.x;
+            const dy = t.y - cb.y;
+            const d = Math.max(1, Math.hypot(dx, dy));
+            t.applyKnockback((dx / d) * 230, (dy / d) * 230);
+            if (showDmg) this.spawnDamageText(t.x, t.y - 22, `🐯-${tigerDmg}`, '#ffcf66');
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, p);
+            }
+          }
+        }
+        continue;
+      } else if (cb.beastId === 'celestial_dragon') {
+        // 太初应龙: mythic tri-element dragon breath hitting up to 3 enemies with ice chill + lightning + fire!
+        const dragonDmg = Math.round(baseDmg * 1.4);
+        for (const t of enemies.slice(0, 3)) {
+          if (!this.matchRunning || !t.alive) break;
+          this.spawnLightningArc(cb.x, cb.y, t.x, t.y);
+          this.spawnShockwave(t.x, t.y, 0xffe46b, 1.35);
+          t.applyChill(1.8);
+          t.takeDirectDamage(dragonDmg);
+          t.triggerHitFlash();
+          if (showDmg) this.spawnDamageText(t.x, t.y - 24, `🐉-${dragonDmg}`, '#ffe878');
+          if (t.hp <= 0 && t.alive) {
+            t.alive = false;
+            this.handleCultivatorDeath(t, p);
+          }
+        }
+        continue;
       }
 
       if (target.hp <= 0 && target.alive) {
@@ -3424,19 +3660,40 @@ export class BattleScene extends Phaser.Scene {
 
   // ==================== 2. WANDERING IMMORTAL MERCHANT & RELICS ====================
 
-  private openMerchant(): void {
-    if (!this.player?.alive) return;
-    this.waitingForMerchant = true;
-    this.matchPaused = true;
-    this.currentMerchantOffers = rollMerchantOffers(this.ownedRelics);
-    this.joystick?.reset();
-    soundEngine.playSynthesis();
+  private emitMerchantState(): void {
+    if (!this.player) return;
+    const discountMult = this.getMerchantDiscountMult();
+    const rerollCost = Math.max(10, Math.round(MERCHANT_REROLL_COST * discountMult));
+    const discountPct = Math.round((1 - discountMult) * 100);
     gameBridge.emit('merchantOpen', {
       soulCoins: this.soulCoins,
       hp: Math.ceil(this.player.hp),
       maxHp: Math.ceil(this.player.maxHp),
+      rerollCost,
+      discountPct,
       offers: this.currentMerchantOffers,
     });
+  }
+
+  private openMerchant(): void {
+    if (!this.player?.alive) return;
+    this.waitingForMerchant = true;
+    this.matchPaused = true;
+    this.currentMerchantOffers = rollMerchantOffers(this.ownedRelics, this.getMerchantDiscountMult());
+    this.joystick?.reset();
+    soundEngine.playSynthesis();
+    this.emitMerchantState();
+  }
+
+  private handleMerchantReroll(): void {
+    if (!this.player?.alive || !this.waitingForMerchant) return;
+    const discountMult = this.getMerchantDiscountMult();
+    const cost = Math.max(10, Math.round(MERCHANT_REROLL_COST * discountMult));
+    if (this.soulCoins < cost) return;
+    this.soulCoins -= cost;
+    this.currentMerchantOffers = rollMerchantOffers(this.ownedRelics, discountMult);
+    soundEngine.playSynthesis();
+    this.emitMerchantState();
   }
 
   private handleMerchantBuy(offerId: string): void {
@@ -3462,6 +3719,14 @@ export class BattleScene extends Phaser.Scene {
         subtext: RELICS[offer.relicId].desc,
         accent: RELICS[offer.relicId].color,
       });
+    } else if (offer.kind === 'temper_atk') {
+      soundEngine.playSynthesis();
+      this.player.atkMult += 0.12;
+      this.player.maxHp += 24;
+      this.player.healHp(24);
+      this.player.formation.refreshStats(this.player.getStatModifiers());
+      this.spawnShockwave(this.player.x, this.player.y, 0xff9654, 2.0);
+      gameBridge.emit('toast', { text: '玄火淬剑 · 全剑攻+12% 气血+24', accent: '#ff9654' });
     } else if (offer.kind === 'sword_pack') {
       soundEngine.playSynthesis();
       for (let k = 0; k < 2; k++) {
@@ -3487,21 +3752,9 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.currentMerchantOffers = this.currentMerchantOffers.filter((o) => o.offerId !== offerId);
+    this.emitMerchantState();
     if (this.currentMerchantOffers.length === 0) {
-      gameBridge.emit('merchantOpen', {
-        soulCoins: this.soulCoins,
-        hp: Math.ceil(this.player.hp),
-        maxHp: Math.ceil(this.player.maxHp),
-        offers: [],
-      });
       this.handleMerchantClose();
-    } else {
-      gameBridge.emit('merchantOpen', {
-        soulCoins: this.soulCoins,
-        hp: Math.ceil(this.player.hp),
-        maxHp: Math.ceil(this.player.maxHp),
-        offers: this.currentMerchantOffers,
-      });
     }
   }
 
@@ -4103,7 +4356,7 @@ export class BattleScene extends Phaser.Scene {
     const inDangerZone = this.mode === 'survival' && dZone > this.safeZoneRadius;
 
     const dashTotal = Math.max(1.4, this.player.dashBaseCd * this.player.dashCdMult);
-    const burstTotal = this.player.burstBaseCd * (this.player.character?.burstCooldownMult ?? 1);
+    const burstTotal = Math.max(3.5, this.player.burstBaseCd * (this.player.character?.burstCooldownMult ?? 1) * this.player.burstCdMult);
     const shieldTotal = this.player.shieldBaseCd * this.player.guardCdMult;
 
     const activeBuffs: HudSnapshot['activeBuffs'] = [];

@@ -32,6 +32,9 @@ export interface CultivatorInit {
     maxHpLv: number;
     orbitSpeedLv: number;
     magnetLv: number;
+    critRateLv?: number;
+    skillHasteLv?: number;
+    ascensionLv?: number;
   };
   maxVisualSwords: number;
 }
@@ -77,8 +80,12 @@ export class CultivatorEntity implements CombatantView {
   public moveSpeedMult = 1;
   public magnetMult = 1;
   public dashCdMult = 1;
+  public burstCdMult = 1;
   public burstDurationMult = 1;
   public guardCdMult = 1;
+  public critRate = 0;
+  public critDamageMult = 1.65;
+  public voidImmuneTimer = 0;
   public giantKillerBonus = 0;
   private baseThunderBonus = 0;
   private baseIceBonus = 0;
@@ -162,14 +169,28 @@ export class CultivatorEntity implements CombatantView {
     this.character = init.character;
     this.maxVisualSwords = init.maxVisualSwords;
 
-    const meta = init.metaBonuses ?? { initSwordsLv: 0, maxHpLv: 0, orbitSpeedLv: 0, magnetLv: 0 };
+    const meta = init.metaBonuses ?? {
+      initSwordsLv: 0,
+      maxHpLv: 0,
+      orbitSpeedLv: 0,
+      magnetLv: 0,
+      critRateLv: 0,
+      skillHasteLv: 0,
+      ascensionLv: 0,
+    };
 
     if (init.character) {
-      this.baseMaxHp = init.character.baseHp + meta.maxHpLv * 18;
+      const ascLv = meta.ascensionLv ?? 0;
+      const hasteMult = Math.max(0.55, 1 - (meta.skillHasteLv ?? 0) * 0.035);
+      this.baseMaxHp = init.character.baseHp + meta.maxHpLv * 16 + ascLv * 12;
       this.baseSpeed = init.character.baseSpeed;
-      this.baseOrbitSpeed = init.character.baseOrbitSpeed * (1 + meta.orbitSpeedLv * 0.05);
-      this.magnetRange = 98 * init.character.magnetMult * (1 + meta.magnetLv * 0.1);
-      this.dashCdMult = init.character.dashCooldownMult;
+      this.baseOrbitSpeed = init.character.baseOrbitSpeed * (1 + meta.orbitSpeedLv * 0.035);
+      this.magnetRange = 98 * init.character.magnetMult * (1 + meta.magnetLv * 0.07);
+      this.dashCdMult = init.character.dashCooldownMult * hasteMult;
+      this.guardCdMult = hasteMult;
+      this.burstCdMult = Math.max(0.5, hasteMult * (1 - ascLv * 0.03));
+      this.atkMult = 1 + ascLv * 0.05;
+      this.critRate = Math.min(0.65, (meta.critRateLv ?? 0) * 0.03);
       this.devourBonusRate = init.character.devourBonusRate;
     } else {
       const hpMult = init.aiHpMult ?? 1;
@@ -265,10 +286,10 @@ export class CultivatorEntity implements CombatantView {
           this.addSword(batch.quality, batch.element);
         }
       }
-      // Extra swords from meta upgrades
-      const extraCount = meta.initSwordsLv * 2;
+      // Extra swords from meta upgrades (Lv 1..10: +1 sword/lv, even levels grant Spirit-tier!)
+      const extraCount = meta.initSwordsLv;
       for (let i = 0; i < extraCount; i++) {
-        this.addSword(i % 3 === 2 ? 1 : 0, 'standard');
+        this.addSword(i % 2 === 1 ? 1 : 0, 'standard');
       }
     }
   }
@@ -312,7 +333,8 @@ export class CultivatorEntity implements CombatantView {
     return (
       (this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy') ||
       this.synergyEffects.heavyAegis ||
-      this.bossChargeTimer > 0
+      this.bossChargeTimer > 0 ||
+      this.voidImmuneTimer > 0
     );
   }
 
@@ -608,7 +630,7 @@ export class CultivatorEntity implements CombatantView {
     if (!this.alive || this.burstCd > 0) return false;
     const baseDur = this.character?.burstDurationSec ?? 2.8;
     this.burstTimer = baseDur * this.burstDurationMult;
-    this.burstCd = this.burstBaseCd * (this.character?.burstCooldownMult ?? 1);
+    this.burstCd = Math.max(3.5, this.burstBaseCd * (this.character?.burstCooldownMult ?? 1) * this.burstCdMult);
     this.formation.recomputeLayout(this.getStatModifiers().radiusMult);
     this.formation.recomputeMetrics(this.getStatModifiers().radiusMult);
     return true;
@@ -698,6 +720,7 @@ export class CultivatorEntity implements CombatantView {
     if (this.chillTimer > 0) this.chillTimer = Math.max(0, this.chillTimer - dt);
     if (this.frenzyTimer > 0) this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
     if (this.windBoostTimer > 0) this.windBoostTimer = Math.max(0, this.windBoostTimer - dt);
+    if (this.voidImmuneTimer > 0) this.voidImmuneTimer = Math.max(0, this.voidImmuneTimer - dt);
     if (this.springHealVfxCd > 0) this.springHealVfxCd = Math.max(0, this.springHealVfxCd - dt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     if (this.bossWindupTimer > 0) this.bossWindupTimer = Math.max(0, this.bossWindupTimer - dt);

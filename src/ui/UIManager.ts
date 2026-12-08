@@ -1,14 +1,33 @@
 import { soundEngine, type VoiceId } from '../audio/SoundEngine';
 import {
+  ARTIFACT_LIST,
+  getArtifactEffectSummary,
+  getArtifactUpgradeCost,
+  MAX_EQUIPPED_ARTIFACTS,
+} from '../config/artifacts';
+import {
+  BEAST_EGG_COST,
   BEAST_LIST,
   BEASTS,
   computePendingWorkforceStones,
   computeWorkforceBattleBonuses,
   computeWorkforceYieldPerHour,
+  getBeastStarUpCost,
+  getWorkStationUpgradeCost,
+  WORK_STATION_MAX_LEVEL,
   WORK_STATIONS,
 } from '../config/beasts';
 import { CHARACTERS, getCharacterById } from '../config/characters';
-import { ACHIEVEMENTS, DIFFICULTY_LIST, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import {
+  ACHIEVEMENTS,
+  DIFFICULTY_LIST,
+  GAME_MODES,
+  getHeroAscensionCost,
+  getMetaUpgradeCost,
+  HERO_ASCENSION_TITLES,
+  HERO_MAX_ASCENSION,
+  META_UPGRADES,
+} from '../config/meta';
 import { QUALITIES } from '../config/qualities';
 import { SYNERGIES } from '../config/synergies';
 import { SWORD_TYPE_LIST, SWORD_TYPES } from '../config/swordTypes';
@@ -22,7 +41,16 @@ import {
 import { getBeastPortraitUrl, getCharacterPortraitUrl } from '../graphics/TextureBakery';
 import { cloudSaveService, type GlobalLeaderboardResult } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
-import type { BeastId, DifficultyId, GameModeId, GraphicsQuality, HudSnapshot, MatchSummary, WorkStationId } from '../types';
+import type {
+  ArtifactId,
+  BeastId,
+  DifficultyId,
+  GameModeId,
+  GraphicsQuality,
+  HudSnapshot,
+  MatchSummary,
+  WorkStationId,
+} from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 
 type ScreenState = 'home' | 'battle' | 'result';
@@ -54,7 +82,8 @@ export class UIManager {
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
   private latestMerchant: MerchantEventPayload | null = null;
-  private caveTab: 'beasts' | 'meta' = 'beasts';
+  private caveTab: 'beasts' | 'artifacts' | 'meta' = 'beasts';
+  private lastHatchNotice: { id: BeastId; shiny: boolean; text: string } | null = null;
   private latestSummary: MatchSummary | null = null;
   private previewCharId: string = saveManager.get().selectedCharacterId;
   private minimapCollapsed = false;
@@ -333,16 +362,26 @@ export class UIManager {
     const endRec = save.records.endless;
 
     const anyAudioOn = save.settings.musicEnabled || save.settings.soundEnabled || save.settings.voiceEnabled;
-    const canUnlockChar = CHARACTERS.some(
-      (c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost
-    );
+    const canUnlockChar =
+      CHARACTERS.some((c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost) ||
+      save.unlockedCharacters.some((cid) => {
+        const lv = save.characterLevels[cid] ?? 0;
+        return lv < HERO_MAX_ASCENSION && save.spiritStones >= getHeroAscensionCost(lv);
+      });
     const pendingWorkStones = computePendingWorkforceStones(
       save.beasts,
       save.workStations,
-      save.lastBeastHarvestAt
+      save.lastBeastHarvestAt,
+      Date.now(),
+      save.workStationLevels
     );
     const canUpgradeMeta =
       pendingWorkStones >= 5 ||
+      save.spiritStones >= BEAST_EGG_COST ||
+      ARTIFACT_LIST.some((a) => {
+        const lv = save.artifacts[a.id] ?? 0;
+        return lv < a.maxLevel && save.spiritStones >= getArtifactUpgradeCost(a, lv);
+      }) ||
       META_UPGRADES.some((u) => {
         const lv = save.metaUpgrades[u.id] ?? 0;
         return lv < u.maxLevel && save.spiritStones >= getMetaUpgradeCost(u, lv);
@@ -780,11 +819,14 @@ export class UIManager {
 
     if (this.modal === 'merchant' && this.latestMerchant) {
       const m = this.latestMerchant;
+      const canReroll = m.soulCoins >= m.rerollCost;
       return `
         <div class="modal-backdrop">
           <div class="modal-card">
             <div style="text-align:center; margin-bottom:10px;">
-              <div style="font-size:11px; letter-spacing:2px; color:var(--gold-ink); font-weight:800;">奇遇仙缘 · 限购一次</div>
+              <div style="font-size:11px; letter-spacing:2px; color:var(--gold-ink); font-weight:800;">
+                奇遇仙缘${m.discountPct > 0 ? ` · 金蟾享${100 - m.discountPct}折` : ''}
+              </div>
               <h2 class="ceremony-title" style="color:var(--ink-main); margin-top:2px;">云游奇珍阁</h2>
               <div style="display:flex; justify-content:center; gap:12px; margin-top:6px; font-size:12px; font-weight:800;">
                 <span style="color:var(--jade);">战功灵魄：${m.soulCoins}</span>
@@ -816,9 +858,14 @@ export class UIManager {
                 })
                 .join('')}
             </div>
-            <button class="mini-btn secondary" style="width:100%; margin-top:12px; padding:10px;" data-action="merchant-close">
-              暂不交易，返回战局
-            </button>
+            <div style="display:flex; gap:8px; margin-top:12px;">
+              <button class="mini-btn" style="flex:1; padding:10px;" data-action="merchant-reroll" ${canReroll ? '' : 'disabled'}>
+                换一批 (${m.rerollCost}灵魄)
+              </button>
+              <button class="mini-btn secondary" style="flex:1; padding:10px;" data-action="merchant-close">
+                返回战局
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -885,6 +932,11 @@ export class UIManager {
       const ch = getCharacterById(this.previewCharId);
       const unlocked = save.unlockedCharacters.includes(ch.id);
       const selected = save.selectedCharacterId === ch.id;
+      const ascLv = save.characterLevels[ch.id] ?? 0;
+      const ascMaxed = ascLv >= HERO_MAX_ASCENSION;
+      const ascCost = getHeroAscensionCost(ascLv);
+      const ascTitle = HERO_ASCENSION_TITLES[ascLv] ?? '凡境';
+      const effectiveHp = ch.baseHp + ascLv * 12;
 
       return `
         <div class="sheet-backdrop" data-action="close-modal">
@@ -892,7 +944,7 @@ export class UIManager {
             <div class="sheet-handle"></div>
             <div class="panel-header">
               <div class="panel-title-group">
-                <h2 class="panel-title">剑修角色</h2>
+                <h2 class="panel-title">剑修角色 (${save.unlockedCharacters.length}/${CHARACTERS.length})</h2>
                 <span class="panel-balance"><span class="svg-ico" style="width:15px;height:15px;">${ICONS.spiritStone}</span>${save.spiritStones}</span>
               </div>
               <button class="close-btn" data-action="close-modal" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
@@ -906,8 +958,9 @@ export class UIManager {
                   <div class="row-between">
                     <div style="font-weight:900; font-size:18px; color:var(--ink-main); font-family:var(--font-serif); letter-spacing:1px;">
                       ${ch.name}
+                      ${unlocked && ascLv > 0 ? `<span style="font-size:11px; color:#c47a00; font-weight:800; margin-left:4px;">${ascTitle}</span>` : ''}
                     </div>
-                    <span class="hero-role-badge" style="color:${ch.cost >= 360 ? '#a85a00' : 'var(--jade)'}; border-color:${ch.primaryHex}88;">
+                    <span class="hero-role-badge" style="color:${ch.cost >= 800 ? '#a85a00' : 'var(--jade)'}; border-color:${ch.primaryHex}88;">
                       ${ch.tierLabel} · ${ch.roleTag}
                     </span>
                   </div>
@@ -924,12 +977,17 @@ export class UIManager {
                   <div class="hero-sig-box">
                     <div><strong style="color:var(--jade);">被动 · ${ch.passiveTitle}：</strong>${ch.passiveDesc}</div>
                     <div style="margin-top:4px;"><strong style="color:var(--gold-ink);">大招 · ${ch.ultimateName}：</strong>${ch.ultimateDesc}</div>
+                    ${
+                      unlocked
+                        ? `<div style="margin-top:4px; color:#9a5800;"><strong>破境加成 (${ascLv}/${HERO_MAX_ASCENSION})：</strong>气血 +${ascLv * 12} · 全剑攻 +${ascLv * 5}% · 大招CD -${ascLv * 3}%</div>`
+                        : ''
+                    }
                   </div>
                   <div class="char-stat-bars">
                     <div class="char-meter">
-                      <div class="char-meter-head"><span>气血</span><strong>${ch.baseHp}</strong></div>
+                      <div class="char-meter-head"><span>气血</span><strong>${effectiveHp}</strong></div>
                       <div class="char-meter-track">
-                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseHp / 175) * 100))}%; background:linear-gradient(90deg,#2bb87c,#66e6a8);"></div>
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((effectiveHp / 260) * 100))}%; background:linear-gradient(90deg,#2bb87c,#66e6a8);"></div>
                       </div>
                     </div>
                     <div class="char-meter">
@@ -941,17 +999,26 @@ export class UIManager {
                     <div class="char-meter">
                       <div class="char-meter-head"><span>剑速</span><strong>${ch.baseOrbitSpeed.toFixed(2)}</strong></div>
                       <div class="char-meter-track">
-                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseOrbitSpeed / 2.65) * 100))}%; background:linear-gradient(90deg,#d98a1c,#f7cf60);"></div>
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseOrbitSpeed / 2.75) * 100))}%; background:linear-gradient(90deg,#d98a1c,#f7cf60);"></div>
                       </div>
                     </div>
                   </div>
-                  <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <div style="margin-top:10px; display:flex; gap:8px; justify-content:flex-end;">
                     ${
-                      selected
-                        ? `<span style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--jade); font-weight:800; padding:6px 10px; border-radius:9px; background:rgba(25,135,100,0.1);"><span class="svg-ico" style="width:14px;height:14px;">${ICONS.check}</span>已出战</span>`
-                        : unlocked
-                          ? `<button class="mini-btn secondary" style="width:100%;" data-action="select-char" data-id="${ch.id}">选择出战</button>`
-                          : `<button class="mini-btn" style="width:100%;" data-action="unlock-char" data-id="${ch.id}" ${save.spiritStones < ch.cost ? 'disabled' : ''}>${ch.cost} 灵石解锁</button>`
+                      unlocked
+                        ? `
+                          ${
+                            selected
+                              ? `<span style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--jade); font-weight:800; padding:6px 10px; border-radius:9px; background:rgba(25,135,100,0.1);"><span class="svg-ico" style="width:14px;height:14px;">${ICONS.check}</span>已出战</span>`
+                              : `<button class="mini-btn secondary" style="flex:1;" data-action="select-char" data-id="${ch.id}">选择出战</button>`
+                          }
+                          ${
+                            ascMaxed
+                              ? `<span style="display:inline-flex; align-items:center; font-size:11px; color:#b86e00; font-weight:900; padding:6px 10px; border-radius:9px; background:rgba(245,196,74,0.18);">★飞升圆满</span>`
+                              : `<button class="mini-btn" style="flex:1;" data-action="ascend-char" data-id="${ch.id}" ${save.spiritStones < ascCost ? 'disabled' : ''}>破境 ${ascCost}石</button>`
+                          }
+                        `
+                        : `<button class="mini-btn" style="width:100%;" data-action="unlock-char" data-id="${ch.id}" ${save.spiritStones < ch.cost ? 'disabled' : ''}>${ch.cost} 灵石解锁</button>`
                     }
                   </div>
                 </div>
@@ -961,12 +1028,15 @@ export class UIManager {
                 ${CHARACTERS.map((item) => {
                   const itemUnlocked = save.unlockedCharacters.includes(item.id);
                   const itemSelected = save.selectedCharacterId === item.id;
+                  const itemAsc = save.characterLevels[item.id] ?? 0;
                   const previewing = item.id === ch.id;
                   const tagHtml = itemSelected
                     ? `<span class="hero-thumb-tag">出战</span>`
                     : !itemUnlocked
-                      ? `<span class="hero-thumb-tag locked">锁</span>`
-                      : '';
+                      ? `<span class="hero-thumb-tag locked">${item.cost}石</span>`
+                      : itemAsc > 0
+                        ? `<span class="hero-thumb-tag asc">${itemAsc}重</span>`
+                        : '';
                   return `
                     <button class="hero-thumb-btn ${previewing ? 'previewing' : ''}" data-action="preview-char" data-id="${item.id}">
                       ${tagHtml}
@@ -986,15 +1056,24 @@ export class UIManager {
 
     if (this.modal === 'upgrades') {
       const save = saveManager.get();
-      const pendingStones = computePendingWorkforceStones(save.beasts, save.workStations, save.lastBeastHarvestAt);
-      const yieldPerHr = computeWorkforceYieldPerHour(save.beasts, save.workStations);
-      const workBuffs = computeWorkforceBattleBonuses(save.beasts, save.workStations);
+      const pendingStones = computePendingWorkforceStones(
+        save.beasts,
+        save.workStations,
+        save.lastBeastHarvestAt,
+        Date.now(),
+        save.workStationLevels
+      );
+      const yieldPerHr = computeWorkforceYieldPerHour(save.beasts, save.workStations, save.workStationLevels);
+      const workBuffs = computeWorkforceBattleBonuses(save.beasts, save.workStations, save.workStationLevels);
       const buffParts: string[] = [];
       if (workBuffs.maxHpFlat > 0) buffParts.push(`气血+${workBuffs.maxHpFlat}`);
       if (workBuffs.speedPct > 0) buffParts.push(`移速+${Math.round(workBuffs.speedPct * 100)}%`);
       if (workBuffs.orbitSpeedPct > 0) buffParts.push(`剑速+${Math.round(workBuffs.orbitSpeedPct * 100)}%`);
       if (workBuffs.atkPct > 0) buffParts.push(`攻击+${Math.round(workBuffs.atkPct * 100)}%`);
+      if (workBuffs.magnetPct > 0) buffParts.push(`磁吸+${Math.round(workBuffs.magnetPct * 100)}%`);
+      if (workBuffs.critDmgPct > 0) buffParts.push(`暴伤+${Math.round(workBuffs.critDmgPct * 100)}%`);
       if (workBuffs.bonusStartSwords > 0) buffParts.push(`开局+${workBuffs.bonusStartSwords}玄品剑`);
+      if (workBuffs.bonusTier3Swords > 0) buffParts.push(`开局+${workBuffs.bonusTier3Swords}地品剑`);
 
       const beastStationMap = new Map<BeastId, WorkStationId>();
       for (const st of WORK_STATIONS) {
@@ -1002,12 +1081,20 @@ export class UIManager {
         if (bid) beastStationMap.set(bid, st.id);
       }
 
+      const pityLeft = 5 - (save.beastHatchCount % 5);
+      const rarityBadge: Record<string, { label: string; color: string }> = {
+        common: { label: '灵阶', color: '#2b8a6b' },
+        rare: { label: '珍稀', color: '#2878c4' },
+        epic: { label: '史诗', color: '#8a42d6' },
+        mythic: { label: '神话', color: '#c47800' },
+      };
+
       const beastsTabHtml = `
         <div class="work-harvest-card">
           <div>
             <div style="font-size:13px; font-weight:900; color:var(--ink-main);">灵兽洞府产石 · ${yieldPerHr} 灵石/时</div>
             <div style="font-size:10.5px; color:var(--jade); font-weight:700; margin-top:2px;">
-              ${buffParts.length > 0 ? `出战加持：${buffParts.join(' · ')}` : '战场打至半血自动葫芦收服，派驻即挂机产灵石'}
+              ${buffParts.length > 0 ? `出战加持：${buffParts.join(' · ')}` : '战场半血自动收服，或下方孵灵鼎直接孵化！'}
             </div>
           </div>
           <button class="mini-btn" data-action="harvest-beasts" ${pendingStones <= 0 ? 'disabled' : ''}>
@@ -1015,14 +1102,42 @@ export class UIManager {
           </button>
         </div>
 
+        <div class="egg-hatch-card">
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:13px; font-weight:900; color:#8c4800;">🥚 孵灵鼎 · 灵兽盲盒</div>
+            <div style="font-size:10.5px; color:var(--ink-sub); margin-top:2px;">
+              15% ★闪光率 · 距保底史诗/神话还差 <strong style="color:#a84e00;">${pityLeft}</strong> 抽（可出太初应龙）
+            </div>
+          </div>
+          <button class="mini-btn" data-action="hatch-beast" ${save.spiritStones < BEAST_EGG_COST ? 'disabled' : ''}>
+            孵化 ${BEAST_EGG_COST}石
+          </button>
+        </div>
+
+        ${
+          this.lastHatchNotice
+            ? `
+              <div class="hatch-result-banner">
+                <img src="${getBeastPortraitUrl(this.lastHatchNotice.id)}" alt="" />
+                <div style="flex:1; font-size:12px; font-weight:800; color:var(--ink-main);">
+                  ${this.lastHatchNotice.text}
+                </div>
+              </div>
+            `
+            : ''
+        }
+
         <div class="work-station-grid">
           ${WORK_STATIONS.map((st) => {
             const bid = save.workStations[st.id];
             const owned = bid ? save.beasts[bid] : null;
             const cfg = bid ? BEASTS[bid] : null;
+            const stLv = save.workStationLevels[st.id] ?? 1;
+            const stMaxed = stLv >= WORK_STATION_MAX_LEVEL;
+            const stCost = getWorkStationUpgradeCost(stLv);
             return `
               <div class="work-station-slot ${owned ? 'occupied' : ''}">
-                <div class="work-station-name">${st.name}</div>
+                <div class="work-station-name">${st.name} <span style="color:var(--gold-ink);">Lv.${stLv}</span></div>
                 ${
                   owned && cfg
                     ? `
@@ -1032,17 +1147,24 @@ export class UIManager {
                     `
                     : `<div class="work-station-empty">空位<br/><span>下方派驻</span></div>`
                 }
+                ${
+                  stMaxed
+                    ? `<span class="work-lv-max">工坊满级</span>`
+                    : `<button class="work-up-btn" data-action="upgrade-station" data-station="${st.id}" ${save.spiritStones < stCost ? 'disabled' : ''}>扩建 ${stCost}石</button>`
+                }
               </div>
             `;
           }).join('')}
         </div>
 
-        <div class="section-heading" style="margin-top:10px;">山海灵兽录 · 战局收服自动升星</div>
+        <div class="section-heading" style="margin-top:10px;">山海灵兽录 (${Object.keys(save.beasts).length}/${BEAST_LIST.length})</div>
         <div class="item-list">
           ${BEAST_LIST.map((b) => {
             const owned = save.beasts[b.id];
             const deployed = save.deployedBeastId === b.id;
             const workingStation = beastStationMap.get(b.id);
+            const rb = rarityBadge[b.rarity] ?? rarityBadge.common;
+            const starCost = owned ? getBeastStarUpCost(owned.stars) : 0;
             return `
               <div class="panel-item ${owned ? '' : 'beast-locked'}">
                 <div style="display:flex; gap:10px; align-items:center;">
@@ -1052,6 +1174,7 @@ export class UIManager {
                   <div style="flex:1; min-width:0;">
                     <div class="row-between">
                       <strong style="font-size:13px; color:var(--ink-main);">
+                        <span style="font-size:10px; color:${rb.color}; margin-right:3px;">[${rb.label}]</span>
                         ${owned?.shiny ? '<span style="color:#d68a00;">★闪光 </span>' : ''}${b.name}
                         ${owned ? `<span style="font-size:11px; color:var(--gold-ink);">${'★'.repeat(owned.stars)}</span>` : ''}
                       </strong>
@@ -1064,18 +1187,82 @@ export class UIManager {
                     ${
                       owned
                         ? `
-                          <div style="display:flex; gap:6px; margin-top:6px;">
-                            <button class="mini-btn ${deployed ? '' : 'secondary'}" style="padding:4px 9px; font-size:11px;" data-action="deploy-beast" data-id="${b.id}">
-                              ${deployed ? '随行出战中 ✓' : '设为随行'}
+                          <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">
+                            <button class="mini-btn ${deployed ? '' : 'secondary'}" style="padding:4px 8px; font-size:10.5px;" data-action="deploy-beast" data-id="${b.id}">
+                              ${deployed ? '出战中 ✓' : '随行出战'}
                             </button>
-                            <button class="mini-btn ${workingStation ? '' : 'secondary'}" style="padding:4px 9px; font-size:11px;" data-action="work-beast" data-id="${b.id}">
+                            <button class="mini-btn ${workingStation ? '' : 'secondary'}" style="padding:4px 8px; font-size:10.5px;" data-action="work-beast" data-id="${b.id}">
                               ${workingStation ? '打工中 ✓' : '派去打工'}
                             </button>
+                            ${
+                              owned.stars < 5
+                                ? `<button class="mini-btn" style="padding:4px 8px; font-size:10.5px;" data-action="starup-beast" data-id="${b.id}" ${save.spiritStones < starCost ? 'disabled' : ''}>升星 ${starCost}石</button>`
+                                : `<span style="font-size:10px; color:#b86e00; font-weight:800; align-self:center; padding-left:2px;">5★圆满</span>`
+                            }
                           </div>
                         `
-                        : `<div style="font-size:10px; color:var(--ink-muted); margin-top:4px;">未收服 · 战场遇野生灵兽打至半血自动葫芦收服</div>`
+                        : `<div style="font-size:10px; color:var(--ink-muted); margin-top:4px;">未收服 · 战场半血自动收服，或在上方孵灵鼎抽取</div>`
                     }
                   </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      const artifactsTabHtml = `
+        <div class="work-harvest-card" style="margin-bottom:10px;">
+          <div>
+            <div style="font-size:13px; font-weight:900; color:var(--ink-main);">
+              本命法宝 · 已佩戴 ${save.equippedArtifacts.length}/${MAX_EQUIPPED_ARTIFACTS} 件
+            </div>
+            <div style="font-size:10.5px; color:var(--jade); font-weight:700; margin-top:2px;">
+              法宝永久解锁并可强化至 Lv.5，最多任选 2 件带入战场构筑流派！
+            </div>
+          </div>
+        </div>
+        <div class="item-list">
+          ${ARTIFACT_LIST.map((art) => {
+            const lv = save.artifacts[art.id] ?? 0;
+            const unlocked = lv > 0;
+            const equipped = save.equippedArtifacts.includes(art.id);
+            const maxed = lv >= art.maxLevel;
+            const cost = getArtifactUpgradeCost(art, lv);
+            const pips = Array.from({ length: art.maxLevel }, (_, idx) =>
+              `<span class="level-pip ${idx < lv ? 'filled' : ''}"></span>`
+            ).join('');
+            return `
+              <div class="panel-item ${equipped ? 'artifact-equipped' : ''}">
+                <div class="row-between">
+                  <div style="min-width:0;">
+                    <div style="font-weight:900; font-size:14px; color:var(--ink-main);">
+                      ${art.name}
+                      <span class="artifact-tag" style="color:${art.color};">${art.tag}</span>
+                      ${unlocked ? `<span style="font-size:11px; color:var(--jade); font-weight:800;">Lv.${lv}/${art.maxLevel}</span>` : ''}
+                    </div>
+                    <div style="font-size:11px; color:var(--ink-sub); margin-top:3px; line-height:1.38;">${art.desc}</div>
+                    <div style="font-size:10.5px; color:var(--gold-ink); font-weight:700; margin-top:3px;">
+                      ${unlocked ? `当前效果：${getArtifactEffectSummary(art.id, lv)}` : `解锁效果：${getArtifactEffectSummary(art.id, 1)}`}
+                    </div>
+                    ${unlocked ? `<div class="level-pips">${pips}</div>` : ''}
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; margin-top:8px; justify-content:flex-end;">
+                  ${
+                    unlocked
+                      ? `<button class="mini-btn ${equipped ? '' : 'secondary'}" style="padding:5px 12px; font-size:11px;" data-action="equip-artifact" data-id="${art.id}">
+                          ${equipped ? '已佩戴 ✓' : '佩戴出战'}
+                        </button>`
+                      : ''
+                  }
+                  ${
+                    maxed
+                      ? `<span style="font-size:11px; color:var(--gold-ink); font-weight:800; align-self:center;">法宝圆满</span>`
+                      : `<button class="mini-btn" style="padding:5px 12px; font-size:11px;" data-action="upgrade-artifact" data-id="${art.id}" ${save.spiritStones < cost ? 'disabled' : ''}>
+                          ${unlocked ? `强化 ${cost}石` : `铸造 ${cost}石`}
+                        </button>`
+                  }
                 </div>
               </div>
             `;
@@ -1095,7 +1282,7 @@ export class UIManager {
             return `
               <div class="panel-item ${this.lastUpgradedId === up.id ? 'just-upgraded' : ''}">
                 <div class="row-between">
-                  <div style="min-width:0;">
+                  <div style="min-width:0; flex:1; padding-right:8px;">
                     <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
                     <div style="font-size:11px; color:var(--ink-sub); margin-top:2px;">每级 ${up.perLevelLabel}</div>
                     <div class="level-pips">${pips}</div>
@@ -1123,14 +1310,23 @@ export class UIManager {
               </div>
               <button class="close-btn" data-action="close-modal" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
             </div>
-            <div class="tab-bar cols-2">
+            <div class="tab-bar cols-3">
               <button class="tab-btn ${this.caveTab === 'beasts' ? 'active' : ''}" data-action="cave-tab" data-tab="beasts">
-                灵兽打工${pendingStones >= 5 ? ` (+${pendingStones})` : ''}
+                灵兽${pendingStones >= 5 ? ` +${pendingStones}` : ''}
+              </button>
+              <button class="tab-btn ${this.caveTab === 'artifacts' ? 'active' : ''}" data-action="cave-tab" data-tab="artifacts">
+                本命法宝 (${save.equippedArtifacts.length}/${MAX_EQUIPPED_ARTIFACTS})
               </button>
               <button class="tab-btn ${this.caveTab === 'meta' ? 'active' : ''}" data-action="cave-tab" data-tab="meta">功法修炼</button>
             </div>
             <div class="sheet-scroll">
-              ${this.caveTab === 'beasts' ? beastsTabHtml : metaTabHtml}
+              ${
+                this.caveTab === 'beasts'
+                  ? beastsTabHtml
+                  : this.caveTab === 'artifacts'
+                    ? artifactsTabHtml
+                    : metaTabHtml
+              }
             </div>
           </div>
         </div>
@@ -1605,6 +1801,7 @@ export class UIManager {
           }
           case 'close-modal':
             soundEngine.playUiClick();
+            this.lastHatchNotice = null;
             if (this.modal === 'characters') {
               const equipped = saveManager.get().selectedCharacterId;
               this.previewCharId = equipped;
@@ -1677,7 +1874,15 @@ export class UIManager {
               this.previewCharId = el.dataset.id;
               saveManager.selectCharacter(el.dataset.id);
               gameBridge.emit('previewCharacter', el.dataset.id);
-              soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
+              const voiceMap: Record<string, VoiceId> = {
+                lin_qingxuan: 'char_lin_qingxuan',
+                su_hanyue: 'char_su_hanyue',
+                lei_zhenzi: 'char_lei_zhenzi',
+                chi_yuan: 'char_chi_yuan',
+                bai_wuxia: 'char_lin_qingxuan',
+                mo_yuan: 'char_chi_yuan',
+              };
+              soundEngine.playVoice(voiceMap[el.dataset.id] ?? 'char_lin_qingxuan', 4, 0);
               void cloudSaveService.syncUp(true);
             }
             this.render();
@@ -1688,7 +1893,24 @@ export class UIManager {
               this.previewCharId = ch.id;
               soundEngine.playBreakthrough();
               gameBridge.emit('previewCharacter', ch.id);
-              soundEngine.playVoice(`char_${ch.id}` as VoiceId, 4, 0);
+              const voiceMap: Record<string, VoiceId> = {
+                lin_qingxuan: 'char_lin_qingxuan',
+                su_hanyue: 'char_su_hanyue',
+                lei_zhenzi: 'char_lei_zhenzi',
+                chi_yuan: 'char_chi_yuan',
+                bai_wuxia: 'char_lin_qingxuan',
+                mo_yuan: 'char_chi_yuan',
+              };
+              soundEngine.playVoice(voiceMap[ch.id] ?? 'char_lin_qingxuan', 4, 0);
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'ascend-char': {
+            const cid = el.dataset.id;
+            if (cid && saveManager.ascendCharacter(cid)) {
+              soundEngine.playBreakthrough();
               void cloudSaveService.syncUp(true);
               this.render();
             }
@@ -1762,6 +1984,10 @@ export class UIManager {
               gameBridge.emit('merchantBuy', el.dataset.id);
             }
             break;
+          case 'merchant-reroll':
+            soundEngine.playUiClick();
+            gameBridge.emit('merchantReroll');
+            break;
           case 'merchant-close':
             soundEngine.playUiClick();
             this.modal = 'none';
@@ -1771,9 +1997,75 @@ export class UIManager {
             break;
           case 'cave-tab':
             soundEngine.playUiClick();
-            this.caveTab = el.dataset.tab === 'meta' ? 'meta' : 'beasts';
+            this.caveTab =
+              el.dataset.tab === 'meta' ? 'meta' : el.dataset.tab === 'artifacts' ? 'artifacts' : 'beasts';
             this.render();
             break;
+          case 'hatch-beast': {
+            const res = saveManager.hatchBeastEgg();
+            if (res.ok && res.id) {
+              const cfg = BEASTS[res.id];
+              soundEngine.playBreakthrough();
+              const extra = res.refundedStones
+                ? `已满星 · 返还 ${res.refundedStones} 灵石！`
+                : res.isNew
+                  ? '新灵兽解锁并入驻洞府！'
+                  : res.starsUp
+                    ? `升星至 ${res.beast?.stars ?? 1}★！`
+                    : `灵契 +1（当前 ${res.beast?.stars ?? 1}★）`;
+              const achBonus =
+                res.newAchievements && res.newAchievements.length > 0
+                  ? ` · 达成成就「${res.newAchievements.map((a) => a.name).join('、')}」`
+                  : '';
+              this.lastHatchNotice = {
+                id: res.id,
+                shiny: Boolean(res.shiny),
+                text: `🎉 孵出 ${res.shiny ? '★闪光 ' : ''}${cfg.name}！${extra}${achBonus}`,
+              };
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'upgrade-station': {
+            const st = el.dataset.station as WorkStationId | undefined;
+            if (st && saveManager.upgradeWorkStation(st)) {
+              soundEngine.playSynthesis();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'starup-beast': {
+            const bid = el.dataset.id as BeastId | undefined;
+            if (bid && saveManager.starUpBeastWithStones(bid)) {
+              soundEngine.playBreakthrough();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'upgrade-artifact': {
+            const aid = el.dataset.id as ArtifactId | undefined;
+            if (aid) {
+              const res = saveManager.upgradeArtifact(aid);
+              if (res.ok) {
+                soundEngine.playBreakthrough();
+                void cloudSaveService.syncUp(true);
+                this.render();
+              }
+            }
+            break;
+          }
+          case 'equip-artifact': {
+            const aid = el.dataset.id as ArtifactId | undefined;
+            if (aid && saveManager.toggleEquipArtifact(aid)) {
+              soundEngine.playUiClick();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
           case 'harvest-beasts': {
             const gained = saveManager.harvestWorkforceStones();
             if (gained > 0) {

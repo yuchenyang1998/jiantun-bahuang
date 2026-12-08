@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jiantun-bahuang-v6';
+const CACHE_NAME = 'jiantun-bahuang-v7';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {

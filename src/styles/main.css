@@ -1141,7 +1141,7 @@ body,
 
 .hero-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
@@ -2057,7 +2057,8 @@ body,
 }
 
 .diff-pill {
-  padding: 3px 10px;
+  padding: 3px 8px;
+  white-space: nowrap;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -2295,4 +2296,81 @@ body,
 
 .panel-item.beast-locked .beast-portrait-box img {
   filter: grayscale(0.85) brightness(0.75);
+}
+
+.hero-thumb-tag.asc {
+  background: linear-gradient(135deg, #c47a00, #f0b83a);
+  color: #fffef5;
+}
+
+.egg-hatch-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(255, 240, 200, 0.94), rgba(255, 224, 170, 0.85));
+  border: 1.5px solid rgba(214, 146, 36, 0.65);
+  margin-bottom: 10px;
+}
+
+.hatch-result-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255, 250, 220, 0.96), rgba(232, 252, 240, 0.94));
+  border: 1.5px solid rgba(25, 135, 100, 0.55);
+  margin-bottom: 10px;
+  animation: popUpgrade 0.42s ease;
+}
+
+.hatch-result-banner img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.work-up-btn {
+  margin-top: 5px;
+  width: 100%;
+  padding: 3px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(204, 142, 34, 0.55);
+  background: linear-gradient(180deg, #fff5d6, #f5da90);
+  color: #6b3c04;
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.work-up-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.work-lv-max {
+  margin-top: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--gold-ink);
+}
+
+.panel-item.artifact-equipped {
+  border-color: rgba(25, 135, 100, 0.65);
+  background: linear-gradient(135deg, rgba(236, 255, 246, 0.96), rgba(252, 250, 238, 0.96));
+}
+
+.artifact-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(18, 42, 34, 0.85);
+  margin: 0 4px;
+  vertical-align: middle;
 }

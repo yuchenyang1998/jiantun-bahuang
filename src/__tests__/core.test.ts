@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeAlias, normalizeSyncCode, timingSafeEqual, validateSaveObject } from '../../functions/api/_shared';
-import { computePendingWorkforceStones, computeWorkforceBattleBonuses, computeWorkforceYieldPerHour } from '../config/beasts';
+import { ARTIFACT_LIST, getArtifactUpgradeCost } from '../config/artifacts';
+import {
+  BEAST_LIST,
+  BEASTS,
+  computePendingWorkforceStones,
+  computeWorkforceBattleBonuses,
+  computeWorkforceYieldPerHour,
+  rollBeastEgg,
+} from '../config/beasts';
 import { CHARACTERS } from '../config/characters';
-import { DIFFICULTIES } from '../config/meta';
+import {
+  ACHIEVEMENTS,
+  DIFFICULTIES,
+  getHeroAscensionCost,
+  getMetaUpgradeCost,
+  HERO_MAX_ASCENSION,
+  META_UPGRADES,
+} from '../config/meta';
 import { getRealmByPower } from '../config/realms';
 import { RELIC_LIST, rollMerchantOffers } from '../config/relics';
 import { computeActiveSynergies, sumSynergyEffects } from '../config/synergies';
@@ -358,8 +373,59 @@ describe('Cloud Save Validation & Security', () => {
     expect(offers.every((o) => o.relicId !== 'phoenix_doll' && o.relicId !== 'copy_gourd')).toBe(true);
 
     const allOwned = RELIC_LIST.map((r) => r.id);
-    const fallback = rollMerchantOffers(allOwned);
+    const fallback = rollMerchantOffers(allOwned, 0.75);
     expect(fallback.length).toBe(3);
     expect(fallback.some((o) => o.kind === 'divine_sword')).toBe(true);
+    expect(fallback.some((o) => o.kind === 'temper_atk')).toBe(true);
+  });
+
+  it('scales economy sinks deeply across 6 heroes, 8 meta upgrades, 6 artifacts, and 4 difficulties', () => {
+    expect(CHARACTERS.length).toBe(6);
+    expect(META_UPGRADES.length).toBe(8);
+    expect(ARTIFACT_LIST.length).toBe(6);
+    expect(BEAST_LIST.length).toBe(8);
+    expect(ACHIEVEMENTS.length).toBe(20);
+    expect(DIFFICULTIES.immortal.stoneMult).toBeGreaterThan(DIFFICULTIES.master.stoneMult);
+
+    let totalSink = 0;
+    for (const ch of CHARACTERS) {
+      totalSink += ch.cost;
+      for (let lv = 0; lv < HERO_MAX_ASCENSION; lv++) totalSink += getHeroAscensionCost(lv);
+    }
+    for (const u of META_UPGRADES) {
+      let prev = 0;
+      for (let lv = 0; lv < u.maxLevel; lv++) {
+        const c = getMetaUpgradeCost(u, lv);
+        expect(c).toBeGreaterThan(prev);
+        prev = c;
+        totalSink += c;
+      }
+    }
+    for (const a of ARTIFACT_LIST) {
+      for (let lv = 0; lv < a.maxLevel; lv++) totalSink += getArtifactUpgradeCost(a, lv);
+    }
+    expect(totalSink).toBeGreaterThan(80_000);
+  });
+
+  it('guarantees epic or mythic Spirit Beast on every 5th egg hatch and applies crit damage in combat', () => {
+    for (let k = 0; k < 20; k++) {
+      const pity = rollBeastEgg(4 + k * 5);
+      expect(['epic', 'mythic']).toContain(BEASTS[pity.id].rarity);
+    }
+
+    const normalAtk = makeCombatant('n_atk', 0, 0, { critRate: 0 });
+    const critAtk = makeCombatant('c_atk', 0, 0, { critRate: 1, critDamageMult: 1.8 });
+    const t1 = makeCombatant('t1', 48, 0, { hp: 300, maxHp: 300 });
+    const t2 = makeCombatant('t2', 48, 0, { hp: 300, maxHp: 300 });
+    normalAtk.formation.addSword(3, 'standard', defaultMods);
+    critAtk.formation.addSword(3, 'standard', defaultMods);
+    normalAtk.formation.swords[0].angle = 0;
+    normalAtk.formation.swords[0].radius = 48;
+    critAtk.formation.swords[0].angle = 0;
+    critAtk.formation.swords[0].radius = 48;
+
+    resolvePairCombat(normalAtk, t1, { fx: [], kills: [] });
+    resolvePairCombat(critAtk, t2, { fx: [], kills: [] });
+    expect(300 - t2.hp).toBeGreaterThan(300 - t1.hp);
   });
 });

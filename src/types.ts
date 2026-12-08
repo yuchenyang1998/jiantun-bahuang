@@ -3,11 +3,32 @@ export type QualityTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type SwordElement = 'standard' | 'saber' | 'thunder' | 'ice' | 'fire' | 'vampire' | 'heavy';
 
 export type GameModeId = 'survival' | 'endless';
-export type DifficultyId = 'casual' | 'normal' | 'master';
-export type CharacterSignatureId = 'lotus_heal' | 'frost_nova' | 'thunder_blink' | 'crimson_frenzy';
+export type DifficultyId = 'casual' | 'normal' | 'master' | 'immortal';
+export type CharacterSignatureId =
+  | 'lotus_heal'
+  | 'frost_nova'
+  | 'thunder_blink'
+  | 'crimson_frenzy'
+  | 'taiji_mirror'
+  | 'wanjian_emperor';
 
-export type BeastId = 'frost_fox' | 'thunder_bird' | 'flame_qilin' | 'jade_turtle' | 'blood_bat';
+export type BeastId =
+  | 'frost_fox'
+  | 'thunder_bird'
+  | 'flame_qilin'
+  | 'jade_turtle'
+  | 'blood_bat'
+  | 'jade_deer'
+  | 'iron_tiger'
+  | 'celestial_dragon';
 export type WorkStationId = 'mine' | 'furnace' | 'forge';
+export type ArtifactId =
+  | 'spirit_pearl'
+  | 'sword_sheath'
+  | 'void_talisman'
+  | 'golden_toad'
+  | 'soul_bell'
+  | 'beast_banner';
 export type RelicId =
   | 'phoenix_doll'
   | 'copy_gourd'
@@ -22,6 +43,7 @@ export interface BeastConfig {
   id: BeastId;
   name: string;
   title: string;
+  rarity: 'common' | 'rare' | 'epic' | 'mythic';
   colorHex: string;
   colorInt: number;
   accentHex: string;
@@ -35,7 +57,10 @@ export interface BeastConfig {
     orbitSpeedPct?: number;
     atkPct?: number;
     maxHpFlat?: number;
+    magnetPct?: number;
+    critDmgPct?: number;
     bonusStartSword?: boolean;
+    bonusTier3Sword?: boolean;
   };
 }
 
@@ -44,6 +69,19 @@ export interface OwnedBeast {
   count: number;
   stars: number;
   shiny: boolean;
+}
+
+export interface ArtifactConfig {
+  id: ArtifactId;
+  name: string;
+  tag: string;
+  color: string;
+  desc: string;
+  unlockCost: number;
+  maxLevel: number;
+  upgradeBaseCost: number;
+  upgradeCostMult: number;
+  perLevelLabel: string;
 }
 
 export interface RelicConfig {
@@ -57,7 +95,7 @@ export interface RelicConfig {
 
 export interface MerchantOffer {
   offerId: string;
-  kind: 'relic' | 'sword_pack' | 'divine_sword';
+  kind: 'relic' | 'sword_pack' | 'divine_sword' | 'temper_atk';
   relicId?: RelicId;
   title: string;
   desc: string;
@@ -205,12 +243,21 @@ export interface TalentConfig {
 }
 
 export interface MetaUpgradeConfig {
-  id: 'initSwords' | 'maxHp' | 'orbitSpeed' | 'magnet' | 'stoneGain';
+  id:
+    | 'initSwords'
+    | 'maxHp'
+    | 'orbitSpeed'
+    | 'magnet'
+    | 'stoneGain'
+    | 'critRate'
+    | 'skillHaste'
+    | 'startingSouls';
   name: string;
   desc: string;
   maxLevel: number;
   baseCost: number;
   costStep: number;
+  costMult?: number;
   perLevelLabel: string;
 }
 
@@ -296,7 +343,12 @@ export interface SaveData {
   beasts: Partial<Record<BeastId, OwnedBeast>>;
   deployedBeastId: BeastId | null;
   workStations: Record<WorkStationId, BeastId | null>;
+  workStationLevels: Record<WorkStationId, number>;
   lastBeastHarvestAt: number;
+  beastHatchCount: number;
+  characterLevels: Record<string, number>;
+  artifacts: Partial<Record<ArtifactId, number>>;
+  equippedArtifacts: ArtifactId[];
 }
 
 export interface MinimapSnapshot {

@@ -1,7 +1,26 @@
-import { BEASTS, computePendingWorkforceStones } from '../config/beasts';
-import { ACHIEVEMENTS, DIFFICULTIES, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
+import { ARTIFACTS, getArtifactUpgradeCost, MAX_EQUIPPED_ARTIFACTS } from '../config/artifacts';
+import {
+  BEAST_EGG_COST,
+  BEAST_LIST,
+  BEASTS,
+  computePendingWorkforceStones,
+  getBeastStarUpCost,
+  getWorkStationUpgradeCost,
+  rollBeastEgg,
+  WORK_STATION_MAX_LEVEL,
+} from '../config/beasts';
+import {
+  ACHIEVEMENTS,
+  DIFFICULTIES,
+  GAME_MODES,
+  getHeroAscensionCost,
+  getMetaUpgradeCost,
+  HERO_MAX_ASCENSION,
+  META_UPGRADES,
+} from '../config/meta';
 import type {
   AchievementConfig,
+  ArtifactId,
   BeastId,
   CloudMeta,
   DifficultyId,
@@ -37,7 +56,7 @@ export function generateSyncCode(): string {
 export function createDefaultSave(): SaveData {
   return {
     version: 1,
-    spiritStones: 60,
+    spiritStones: 80,
     selectedCharacterId: 'lin_qingxuan',
     selectedModeId: 'survival',
     selectedDifficulty: 'normal',
@@ -48,6 +67,9 @@ export function createDefaultSave(): SaveData {
       orbitSpeed: 0,
       magnet: 0,
       stoneGain: 0,
+      critRate: 0,
+      skillHaste: 0,
+      startingSouls: 0,
     },
     discoveredQualities: [0, 1],
     discoveredElements: ['standard'],
@@ -79,7 +101,16 @@ export function createDefaultSave(): SaveData {
       furnace: null,
       forge: null,
     },
+    workStationLevels: {
+      mine: 1,
+      furnace: 1,
+      forge: 1,
+    },
     lastBeastHarvestAt: Date.now(),
+    beastHatchCount: 0,
+    characterLevels: {},
+    artifacts: {},
+    equippedArtifacts: [],
   };
 }
 
@@ -116,6 +147,30 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
   const cleanStation = (bid: BeastId | null | undefined): BeastId | null =>
     bid && cleanBeasts[bid] ? bid : null;
 
+  const rawStLevels = parsed.workStationLevels ?? fallback.workStationLevels;
+  const cleanStLv = (val: unknown) => Math.min(WORK_STATION_MAX_LEVEL, Math.max(1, Math.floor(Number(val) || 1)));
+
+  const rawCharLevels = parsed.characterLevels && typeof parsed.characterLevels === 'object' ? parsed.characterLevels : {};
+  const cleanCharLevels: Record<string, number> = {};
+  for (const [cid, lv] of Object.entries(rawCharLevels)) {
+    cleanCharLevels[cid] = Math.min(HERO_MAX_ASCENSION, Math.max(0, Math.floor(Number(lv) || 0)));
+  }
+
+  const rawArtifacts = parsed.artifacts && typeof parsed.artifacts === 'object' ? parsed.artifacts : {};
+  const cleanArtifacts: Partial<Record<ArtifactId, number>> = {};
+  for (const key of Object.keys(rawArtifacts) as ArtifactId[]) {
+    if (!(key in ARTIFACTS)) continue;
+    const lv = Math.min(ARTIFACTS[key].maxLevel, Math.max(0, Math.floor(Number(rawArtifacts[key]) || 0)));
+    if (lv > 0) cleanArtifacts[key] = lv;
+  }
+  const equippedArtifacts = Array.from(
+    new Set(
+      (Array.isArray(parsed.equippedArtifacts) ? parsed.equippedArtifacts : []).filter(
+        (id): id is ArtifactId => id in ARTIFACTS && (cleanArtifacts[id] ?? 0) > 0
+      )
+    )
+  ).slice(0, MAX_EQUIPPED_ARTIFACTS);
+
   return {
     ...fallback,
     ...parsed,
@@ -140,10 +195,21 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
       furnace: cleanStation(rawStations.furnace),
       forge: cleanStation(rawStations.forge),
     },
+    workStationLevels: {
+      mine: cleanStLv(rawStLevels.mine),
+      furnace: cleanStLv(rawStLevels.furnace),
+      forge: cleanStLv(rawStLevels.forge),
+    },
     lastBeastHarvestAt:
-      typeof parsed.lastBeastHarvestAt === 'number' && Number.isFinite(parsed.lastBeastHarvestAt) && parsed.lastBeastHarvestAt > 0
+      typeof parsed.lastBeastHarvestAt === 'number' &&
+      Number.isFinite(parsed.lastBeastHarvestAt) &&
+      parsed.lastBeastHarvestAt > 0
         ? parsed.lastBeastHarvestAt
         : fallback.lastBeastHarvestAt,
+    beastHatchCount: Math.max(0, Math.floor(Number(parsed.beastHatchCount) || 0)),
+    characterLevels: cleanCharLevels,
+    artifacts: cleanArtifacts,
+    equippedArtifacts,
     unlockedCharacters,
     discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
     discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
@@ -230,6 +296,18 @@ class SaveManagerImpl {
     return true;
   }
 
+  public ascendCharacter(characterId: string): boolean {
+    if (!this.data.unlockedCharacters.includes(characterId)) return false;
+    const lv = this.data.characterLevels[characterId] ?? 0;
+    if (lv >= HERO_MAX_ASCENSION) return false;
+    const cost = getHeroAscensionCost(lv);
+    if (this.data.spiritStones < cost) return false;
+    this.data.spiritStones -= cost;
+    this.data.characterLevels[characterId] = lv + 1;
+    this.save();
+    return true;
+  }
+
   public buyMetaUpgrade(id: MetaUpgradeConfig['id']): boolean {
     const cfg = META_UPGRADES.find((u) => u.id === id);
     if (!cfg) return false;
@@ -241,6 +319,103 @@ class SaveManagerImpl {
     this.data.metaUpgrades[id] = lv + 1;
     this.save();
     return true;
+  }
+
+  public upgradeArtifact(id: ArtifactId): { ok: boolean; newLevel: number; newAchievements: AchievementConfig[] } {
+    const cfg = ARTIFACTS[id];
+    const curLv = this.data.artifacts[id] ?? 0;
+    if (curLv >= cfg.maxLevel) return { ok: false, newLevel: curLv, newAchievements: [] };
+    const cost = getArtifactUpgradeCost(cfg, curLv);
+    if (this.data.spiritStones < cost) return { ok: false, newLevel: curLv, newAchievements: [] };
+    this.data.spiritStones -= cost;
+    const nextLv = curLv + 1;
+    this.data.artifacts[id] = nextLv;
+    // Auto-equip newly unlocked artifact if a slot is open!
+    if (curLv === 0 && this.data.equippedArtifacts.length < MAX_EQUIPPED_ARTIFACTS) {
+      this.data.equippedArtifacts.push(id);
+    }
+    const newAchievements = this.checkMetaAchievements();
+    this.save();
+    return { ok: true, newLevel: nextLv, newAchievements };
+  }
+
+  public toggleEquipArtifact(id: ArtifactId): boolean {
+    if ((this.data.artifacts[id] ?? 0) <= 0) return false;
+    const idx = this.data.equippedArtifacts.indexOf(id);
+    if (idx !== -1) {
+      this.data.equippedArtifacts.splice(idx, 1);
+      this.save();
+      return true;
+    }
+    if (this.data.equippedArtifacts.length >= MAX_EQUIPPED_ARTIFACTS) {
+      this.data.equippedArtifacts.shift();
+    }
+    this.data.equippedArtifacts.push(id);
+    this.save();
+    return true;
+  }
+
+  public upgradeWorkStation(station: WorkStationId): boolean {
+    const curLv = this.data.workStationLevels[station] ?? 1;
+    if (curLv >= WORK_STATION_MAX_LEVEL) return false;
+    const cost = getWorkStationUpgradeCost(curLv);
+    if (this.data.spiritStones < cost) return false;
+    this.harvestWorkforceStones();
+    this.data.spiritStones -= cost;
+    this.data.workStationLevels[station] = curLv + 1;
+    this.data.lastBeastHarvestAt = Date.now();
+    this.save();
+    return true;
+  }
+
+  public starUpBeastWithStones(id: BeastId): boolean {
+    const owned = this.data.beasts[id];
+    if (!owned || owned.stars >= 5) return false;
+    const cost = getBeastStarUpCost(owned.stars);
+    if (this.data.spiritStones < cost) return false;
+    this.harvestWorkforceStones();
+    this.data.spiritStones -= cost;
+    owned.stars += 1;
+    owned.count = Math.max(owned.count, Math.pow(2, owned.stars - 1));
+    this.data.lastBeastHarvestAt = Date.now();
+    this.save();
+    return true;
+  }
+
+  public hatchBeastEgg(): {
+    ok: boolean;
+    id?: BeastId;
+    shiny?: boolean;
+    isNew?: boolean;
+    starsUp?: boolean;
+    refundedStones?: number;
+    beast?: OwnedBeast;
+    newAchievements?: AchievementConfig[];
+  } {
+    if (this.data.spiritStones < BEAST_EGG_COST) return { ok: false };
+    this.data.spiritStones -= BEAST_EGG_COST;
+    const roll = rollBeastEgg(this.data.beastHatchCount);
+    this.data.beastHatchCount += 1;
+    const existing = this.data.beasts[roll.id];
+    const wasMaxed = Boolean(existing && existing.stars >= 5 && (!roll.shiny || existing.shiny));
+    const res = this.captureBeast(roll.id, roll.shiny);
+    let refundedStones = 0;
+    if (wasMaxed) {
+      refundedStones = 160;
+      this.data.spiritStones += refundedStones;
+    }
+    const newAchievements = this.checkMetaAchievements();
+    this.save();
+    return {
+      ok: true,
+      id: roll.id,
+      shiny: roll.shiny,
+      isNew: res.isNew,
+      starsUp: res.starsUp,
+      refundedStones,
+      beast: res.beast,
+      newAchievements,
+    };
   }
 
   public updateSettings(patch: Partial<PlayerSettings>): void {
@@ -259,6 +434,26 @@ class SaveManagerImpl {
       changed = true;
     }
     if (changed) this.save();
+  }
+
+  private checkMetaAchievements(): AchievementConfig[] {
+    const newlyUnlocked: AchievementConfig[] = [];
+    const check = (id: string, condition: boolean) => {
+      if (!condition || this.data.unlockedAchievements.includes(id)) return;
+      const ach = ACHIEVEMENTS.find((a) => a.id === id);
+      if (ach) {
+        this.data.unlockedAchievements.push(id);
+        this.data.spiritStones += ach.rewardStones;
+        newlyUnlocked.push(ach);
+      }
+    };
+    const ownedBeasts = Object.values(this.data.beasts).filter((b): b is OwnedBeast => Boolean(b && b.count > 0));
+    const ownedArtifactsCount = Object.values(this.data.artifacts).filter((lv) => (lv ?? 0) > 0).length;
+    check('first_beast', ownedBeasts.length >= 1);
+    check('shiny_beast', ownedBeasts.some((b) => b.shiny));
+    check('all_beasts', ownedBeasts.length >= BEAST_LIST.length);
+    check('artifact_master', ownedArtifactsCount >= 3);
+    return newlyUnlocked;
   }
 
   public recordMatchResult(params: {
@@ -290,16 +485,19 @@ class SaveManagerImpl {
     this.data.totalSwordsDevoured += params.swordsDevoured;
     this.data.highestRealmIndex = Math.max(this.data.highestRealmIndex, params.realmIndex);
 
-    const diffMult = DIFFICULTIES[params.difficulty ?? this.data.selectedDifficulty ?? 'normal'].stoneMult;
-    const stoneGainBonus = 1 + (this.data.metaUpgrades.stoneGain ?? 0) * 0.12;
-    const rankBonus = params.victory ? 75 : Math.max(0, 45 - params.rank * 3);
+    const diffId = params.difficulty ?? this.data.selectedDifficulty ?? 'normal';
+    const diffMult = DIFFICULTIES[diffId].stoneMult;
+    const modeMult = GAME_MODES[params.mode].stoneMult;
+    const stoneGainBonus = 1 + (this.data.metaUpgrades.stoneGain ?? 0) * 0.08;
+    const rankBonus = params.victory ? 55 : Math.max(0, 32 - params.rank * 2);
     const rawStones =
-      18 +
+      12 +
       rankBonus +
-      params.kills * 14 +
-      Math.floor(params.peakPower / 180) +
-      Math.floor(params.survivalSec / 18);
-    let earnedStones = Math.round(rawStones * stoneGainBonus * diffMult) + Math.max(0, Math.round(params.bonusStones ?? 0));
+      params.kills * 9 +
+      Math.floor(params.peakPower / 240) +
+      Math.floor(params.survivalSec / 24);
+    let earnedStones =
+      Math.round(rawStones * stoneGainBonus * diffMult * modeMult) + Math.max(0, Math.round(params.bonusStones ?? 0));
 
     const newlyUnlocked: AchievementConfig[] = [];
     const check = (id: string, condition: boolean) => {
@@ -312,16 +510,29 @@ class SaveManagerImpl {
       }
     };
 
+    const ownedBeasts = Object.values(this.data.beasts).filter((b): b is OwnedBeast => Boolean(b && b.count > 0));
+    const ownedArtifactsCount = Object.values(this.data.artifacts).filter((lv) => (lv ?? 0) > 0).length;
+
     check('first_blood', this.data.totalKills >= 1);
     check('devour_100', this.data.totalSwordsDevoured >= 100);
     check('devour_600', this.data.totalSwordsDevoured >= 600);
+    check('devour_2500', this.data.totalSwordsDevoured >= 2500);
     check('realm_jindan', this.data.highestRealmIndex >= 2);
     check('realm_huashen', this.data.highestRealmIndex >= 4);
     check('realm_dacheng', this.data.highestRealmIndex >= 6);
     check('survival_win', params.mode === 'survival' && params.victory);
+    check('master_win', params.mode === 'survival' && params.victory && (diffId === 'master' || diffId === 'immortal'));
+    check('immortal_win', params.mode === 'survival' && params.victory && diffId === 'immortal');
     check('kill_streak_5', params.kills >= 5);
+    check('kill_streak_12', params.kills >= 12);
+    check('total_kills_100', this.data.totalKills >= 100);
     check('power_5000', params.peakPower >= 5000);
+    check('power_15000', params.peakPower >= 15000);
     check('divine_sword', this.data.discoveredQualities.includes(6));
+    check('first_beast', ownedBeasts.length >= 1);
+    check('shiny_beast', ownedBeasts.some((b) => b.shiny));
+    check('all_beasts', ownedBeasts.length >= BEAST_LIST.length);
+    check('artifact_master', ownedArtifactsCount >= 3);
 
     this.data.spiritStones += earnedStones;
     this.save();
@@ -358,7 +569,7 @@ class SaveManagerImpl {
     } else {
       existing.count += 1;
       if (shiny) existing.shiny = true;
-      const nextStars = Math.min(5, 1 + Math.floor(Math.log2(existing.count)));
+      const nextStars = Math.min(5, Math.max(existing.stars, 1 + Math.floor(Math.log2(existing.count))));
       if (nextStars > existing.stars) {
         existing.stars = nextStars;
         starsUp = true;
@@ -396,7 +607,9 @@ class SaveManagerImpl {
     const pending = computePendingWorkforceStones(
       this.data.beasts,
       this.data.workStations,
-      this.data.lastBeastHarvestAt
+      this.data.lastBeastHarvestAt,
+      Date.now(),
+      this.data.workStationLevels
     );
     if (pending > 0) {
       this.data.spiritStones += pending;

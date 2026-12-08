@@ -20,6 +20,8 @@ export interface CombatantView {
   burstAtkBonus?: number;
   burstDefFactor?: number;
   immuneControl?: boolean;
+  critRate?: number;
+  critDamageMult?: number;
   formation: SwordFormation;
   giantKillerBonus: number;
   thunderBonus: number;
@@ -42,6 +44,7 @@ export interface ClashFxEvent {
   color: number;
   damage?: number;
   shieldBlocked?: number;
+  isCrit?: boolean;
   quality?: QualityTier;
   element?: SwordElement;
   involvesPlayer: boolean;
@@ -183,7 +186,9 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
     if (bdx * bdx + bdy * bdy <= bodyHitSq) {
       // Exposed cultivator (0 swords) takes extra execution damage!
       const exposedMult = bSwords.length === 0 ? 1.85 : 1.0;
-      const hpDmg = Math.max(5, Math.min(54, sa.sword.atk * 0.58 * aOffensive * bDefFactor * exposedMult));
+      const isCrit = (a.critRate ?? 0) > 0 && Math.random() < (a.critRate ?? 0);
+      const critMult = isCrit ? (a.critDamageMult ?? 1.65) : 1;
+      const hpDmg = Math.max(5, Math.min(82, sa.sword.atk * 0.58 * aOffensive * bDefFactor * exposedMult * critMult));
       const { shieldBlocked } = applyHpDamage(b, hpDmg);
       b.triggerHitFlash?.();
       sa.sword.clashCooldown = 0.26;
@@ -211,9 +216,10 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
         type: 'bodyHit',
         x: b.x + (Math.random() - 0.5) * 18,
         y: b.y + (Math.random() - 0.5) * 18,
-        color: shieldBlocked > 0 ? 0x70efff : b.isPlayer ? 0xff4d6d : 0xffd859,
+        color: shieldBlocked > 0 ? 0x70efff : b.isPlayer ? 0xff4d6d : isCrit ? 0xff9a36 : 0xffd859,
         damage: Math.round(hpDmg),
         shieldBlocked: Math.round(shieldBlocked),
+        isCrit,
         involvesPlayer,
       });
       if (b.hp <= 0 && b.alive) {
@@ -232,7 +238,9 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
       const ady = sb.y - a.y;
       if (adx * adx + ady * ady <= bodyHitSq) {
         const exposedMult = aSwords.length === 0 ? 1.85 : 1.0;
-        const hpDmg = Math.max(5, Math.min(54, sb.sword.atk * 0.58 * bOffensive * aDefFactor * exposedMult));
+        const isCrit = (b.critRate ?? 0) > 0 && Math.random() < (b.critRate ?? 0);
+        const critMult = isCrit ? (b.critDamageMult ?? 1.65) : 1;
+        const hpDmg = Math.max(5, Math.min(82, sb.sword.atk * 0.58 * bOffensive * aDefFactor * exposedMult * critMult));
         const { shieldBlocked } = applyHpDamage(a, hpDmg);
         a.triggerHitFlash?.();
         sb.sword.clashCooldown = 0.26;
@@ -260,9 +268,10 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
           type: 'bodyHit',
           x: a.x + (Math.random() - 0.5) * 18,
           y: a.y + (Math.random() - 0.5) * 18,
-          color: shieldBlocked > 0 ? 0x70efff : a.isPlayer ? 0xff4d6d : 0xffd859,
+          color: shieldBlocked > 0 ? 0x70efff : a.isPlayer ? 0xff4d6d : isCrit ? 0xff9a36 : 0xffd859,
           damage: Math.round(hpDmg),
           shieldBlocked: Math.round(shieldBlocked),
+          isCrit,
           involvesPlayer,
         });
         if (a.hp <= 0 && a.alive) {
