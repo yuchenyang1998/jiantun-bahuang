@@ -232,6 +232,7 @@ class SaveManagerImpl {
     swordsDevoured: number;
     survivalSec: number;
     realmIndex: number;
+    bonusStones?: number;
   }): { earnedStones: number; newAchievements: AchievementConfig[]; isNewRecord: boolean } {
     const rec = this.data.records[params.mode];
     const prevBestPower = rec.bestPower;
@@ -259,7 +260,7 @@ class SaveManagerImpl {
       params.kills * 14 +
       Math.floor(params.peakPower / 180) +
       Math.floor(params.survivalSec / 18);
-    let earnedStones = Math.round(rawStones * stoneGainBonus * diffMult);
+    let earnedStones = Math.round(rawStones * stoneGainBonus * diffMult) + Math.max(0, Math.round(params.bonusStones ?? 0));
 
     const newlyUnlocked: AchievementConfig[] = [];
     const check = (id: string, condition: boolean) => {

@@ -2155,3 +2155,10 @@ body,
   color: var(--ink-sub);
   line-height: 1.4;
 }
+
+.hud-mini-chip.awakened {
+  border-color: rgba(255, 224, 102, 0.85);
+  background: linear-gradient(135deg, rgba(64, 34, 12, 0.86), rgba(22, 48, 36, 0.9));
+  box-shadow: 0 0 10px rgba(255, 220, 96, 0.42);
+  font-weight: 900;
+}

@@ -4,7 +4,7 @@ import { getCharacterById } from '../config/characters';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
-import { SYNERGIES } from '../config/synergies';
+import { SYNERGIES, type ActiveSynergy } from '../config/synergies';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
 import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
@@ -36,7 +36,7 @@ interface GroundSword extends GroundLootView {
 
 interface WorldLandmark {
   id: number;
-  kind: 'tomb' | 'chest';
+  kind: 'tomb' | 'chest' | 'relic';
   x: number;
   y: number;
   active: boolean;
@@ -45,6 +45,32 @@ interface WorldLandmark {
   ttl: number;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
+}
+
+interface FireZone {
+  x: number;
+  y: number;
+  radius: number;
+  ownerId: string;
+  ttl: number;
+  maxTtl: number;
+  tick: number;
+  sprite: Phaser.GameObjects.Arc;
+}
+
+interface BossTelegraph {
+  kind: 'circle' | 'line';
+  bossId: string;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  length: number;
+  width: number;
+  ttl: number;
+  maxTtl: number;
+  damage: number;
+  gfx: Phaser.GameObjects.Graphics;
 }
 
 interface FloatingVfx {
@@ -120,9 +146,20 @@ export class BattleScene extends Phaser.Scene {
   private vfxList: FloatingVfx[] = [];
   private projectiles: SwordProjectile[] = [];
   private rainDrops: SwordRainDrop[] = [];
+  private fireZones: FireZone[] = [];
+  private bossTelegraphs: BossTelegraph[] = [];
+  private bossSkillCooldowns = new Map<string, number>();
+  private bossSkillToggle = new Map<string, number>();
   private swordRainTimer = 0;
   private swordRainTick = 0;
   private crimsonBurnTick = 0;
+  private awakenThunderTick = 0;
+  private awakenIceTick = 0;
+  private awakenFireDropTick = 0;
+  private awakenHeavyTick = 0;
+  private survivalBossSpawned = false;
+  private relicSpawnedThisMatch = false;
+  private relicBonusStones = 0;
   private finalShowdownActive = false;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
@@ -385,6 +422,16 @@ export class BattleScene extends Phaser.Scene {
       rd.ring.destroy();
     }
     this.rainDrops = [];
+    for (const fz of this.fireZones) {
+      fz.sprite.destroy();
+    }
+    this.fireZones = [];
+    for (const bt of this.bossTelegraphs) {
+      bt.gfx.destroy();
+    }
+    this.bossTelegraphs = [];
+    this.bossSkillCooldowns.clear();
+    this.bossSkillToggle.clear();
     this.edgeIndicators.clear();
     for (const slot of this.indicatorLabels) {
       slot.mainText.setVisible(false);
@@ -743,6 +790,13 @@ export class BattleScene extends Phaser.Scene {
     this.swordRainTimer = 0;
     this.swordRainTick = 0;
     this.crimsonBurnTick = 0;
+    this.awakenThunderTick = 0.6;
+    this.awakenIceTick = 0.4;
+    this.awakenFireDropTick = 0.2;
+    this.awakenHeavyTick = 1.0;
+    this.survivalBossSpawned = false;
+    this.relicSpawnedThisMatch = false;
+    this.relicBonusStones = 0;
     this.finalShowdownActive = false;
     this.breakthroughRerollsLeft = 0;
     this.lastBreakthroughIds = [];
@@ -948,7 +1002,28 @@ export class BattleScene extends Phaser.Scene {
         text: `领悟 · ${talent.name}`,
         accent: '#ffd859',
       });
-      for (const syn of newSynergies) {
+      this.announceSynergies(newSynergies);
+    }
+    this.waitingForTalent = false;
+    this.matchPaused = false;
+  }
+
+  private announceSynergies(synergies: ActiveSynergy[]): void {
+    if (!this.player || synergies.length === 0) return;
+    for (const syn of synergies) {
+      if (syn.awakened) {
+        soundEngine.playBreakthrough();
+        soundEngine.vibrate([25, 25, 45]);
+        this.cameras.main.shake(200, 0.007);
+        this.spawnShockwave(this.player.x, this.player.y, 0xffe478, 3.0);
+        this.spawnShockwave(this.player.x, this.player.y, 0xffffff, 2.0);
+        this.spawnDamageText(this.player.x, this.player.y - 42, `✨流派觉醒·${syn.awakenedName}！`, syn.color);
+        gameBridge.emit('toast', {
+          text: `流派觉醒 · ${syn.awakenedName}！`,
+          subtext: syn.awakenedDesc,
+          accent: syn.color,
+        });
+      } else {
         this.spawnShockwave(this.player.x, this.player.y, 0xffe48c, 2.2);
         gameBridge.emit('toast', {
           text: `羁绊激活 · ${syn.name}`,
@@ -957,8 +1032,6 @@ export class BattleScene extends Phaser.Scene {
         });
       }
     }
-    this.waitingForTalent = false;
-    this.matchPaused = false;
   }
 
   private handlePlayerDash(): void {
@@ -1118,14 +1191,7 @@ export class BattleScene extends Phaser.Scene {
       for (let sIdx = 0; sIdx < 2; sIdx++) {
         const res = this.player.addSword(4, 'thunder', 1);
         if (res.realmUp !== null) latestRealmUp = res.realmUp;
-        for (const syn of res.newSynergies) {
-          this.spawnShockwave(this.player.x, this.player.y, 0xffe48c, 2.2);
-          gameBridge.emit('toast', {
-            text: `羁绊激活 · ${syn.name}`,
-            subtext: syn.desc,
-            accent: syn.color,
-          });
-        }
+        this.announceSynergies(res.newSynergies);
       }
       this.spawnDamageText(this.player.x, this.player.y - 36, '⚡唤剑+2天品雷剑', '#c4a6ff');
       this.emitBurstProjectiles([-0.75, -0.42, -0.14, 0.14, 0.42, 0.75], 30 + this.player.realmIndex * 11, 820, 0xb388ff);
@@ -1290,11 +1356,22 @@ export class BattleScene extends Phaser.Scene {
     // 1. Update safe zone (Survival mode) or endless waves (Endless mode)
     if (this.mode === 'survival') {
       this.updateSafeZone(dt);
+      // Mid-match Survival Boss Raid at ~55s if >= 4 alive so Survival players also fight the Boss!
+      if (!this.survivalBossSpawned && this.elapsedSec >= 55) {
+        const aliveNow = this.cultivators.filter((c) => c.alive).length;
+        if (aliveNow >= 4) {
+          this.survivalBossSpawned = true;
+          this.spawnAICultivator('天劫剑皇', 3, true);
+          soundEngine.playEventHorn();
+          soundEngine.playVoice('event_boss', 4, 1500);
+          this.setEventBanner('剑皇降临 · 天劫剑皇', '躲避红圈剑雨 · 斩杀必爆神品神兵', '#ff4d6d', 6);
+        }
+      }
     } else {
       this.updateEndlessSpawns(dt);
     }
 
-    // 2. Random world events (Sword Tomb, Spirit Chest, Immortal Sword)
+    // 2. Random world events (Spirit Chest, Sword Tomb, Sword Rain, Eight-Wastelands Relic)
     this.updateWorldEvents(dt);
 
     // 3. Rebuild loot spatial grid
@@ -1314,12 +1391,14 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    const activeRelicHolder = this.cultivators.find((c) => c.alive && c.hasRelic) ?? null;
     const aiCtx = {
       cultivators: this.cultivators,
       lootGrid: this.lootGrid,
       landmarks: this.landmarks,
       springs: this.healingSprings,
       plazaActive: this.plazaActive,
+      relicHolder: activeRelicHolder,
       safeZoneX: this.safeZoneX,
       safeZoneY: this.safeZoneY,
       safeZoneRadius: this.safeZoneRadius,
@@ -1372,11 +1451,16 @@ export class BattleScene extends Phaser.Scene {
     // 6. Update ground swords (homing devour arcs + magnet pickup)
     this.updateGroundSwords(dt);
 
-    // 7. Update landmarks, persistent map hotspots, sword-qi projectiles, crimson aura & sword rain
+    // 7. Update landmarks, hotspots, projectiles, crimson aura, Tier-2 awakenings, Boss red-zone skills, relic manhunt & sword rain
     this.updateLandmarks(dt);
     this.updateMapHotspots(dt);
     this.updateProjectiles(dt);
     this.updateCrimsonBurnAura(dt);
+    this.updateAwakeningEffects(dt);
+    this.updateFireZones(dt);
+    this.updateBossSkills(dt);
+    this.updateBossTelegraphs(dt);
+    this.updateRelicState(dt);
     this.updateSwordRain(dt);
 
     // 8. Respawn ambient wild swords steadily
@@ -1482,20 +1566,32 @@ export class BattleScene extends Phaser.Scene {
   private handleCultivatorDeath(victim: CultivatorEntity, killer: CultivatorEntity | null): void {
     // Dramatic burst of victim's swords outward, magnetically curving into the killer!
     const wasLeader = victim.isLeader && !victim.isPlayer;
+    const hadRelic = victim.hasRelic;
     const dropBonusRate = killer ? killer.devourBonusRate : 1;
     const swords = victim.formation.swords;
-    const baseDrops = swords.length + (victim.isBoss ? 14 : 3) + (wasLeader ? 5 : 0);
+    const baseDrops = swords.length + (victim.isBoss ? 14 : 3) + (wasLeader ? 5 : 0) + (hadRelic ? 4 : 0);
     const dropCount = Math.min(52, Math.max(4, Math.round(baseDrops * dropBonusRate)));
 
     for (let i = 0; i < dropCount; i++) {
+      const isBossDivine = victim.isBoss && i === 0;
+      const isRelicBonus = hadRelic && i < 2;
       const isBountyBonus = wasLeader && i < 5;
       const src = swords[i % Math.max(1, swords.length)];
-      const q: QualityTier = isBountyBonus
-        ? rollQualityTier(1.7, 3, 5)
-        : src
-          ? src.quality
-          : rollQualityTier(victim.isBoss ? 1.8 : 0.4, victim.isBoss ? 3 : 0, victim.isBoss ? 6 : 4);
-      const el: SwordElement = isBountyBonus ? rollSwordElement(0.7) : src ? src.element : rollSwordElement(0.2);
+      const q: QualityTier = isBossDivine
+        ? 6
+        : isRelicBonus
+          ? (i === 0 ? 6 : 5)
+          : isBountyBonus
+            ? rollQualityTier(1.7, 3, 5)
+            : src
+              ? src.quality
+              : rollQualityTier(victim.isBoss ? 1.8 : 0.4, victim.isBoss ? 3 : 0, victim.isBoss ? 6 : 4);
+      const el: SwordElement =
+        isBossDivine || isRelicBonus || isBountyBonus
+          ? rollSwordElement(0.75)
+          : src
+            ? src.element
+            : rollSwordElement(0.2);
 
       const angle = (i / dropCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
       const speed = 150 + Math.random() * 210;
@@ -1509,6 +1605,24 @@ export class BattleScene extends Phaser.Scene {
         shouldAutoHome ? killer.id : null,
         { vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed }
       );
+    }
+
+    // If Relic Holder falls, transfer 八荒神剑 to the killer (keeping the thrilling map-wide manhunt alive!)
+    if (hadRelic) {
+      victim.relicTimer = 0;
+      if (killer && killer.alive) {
+        killer.relicTimer = 22;
+        killer.relicAwarded = false;
+        killer.formation.refreshStats(killer.getStatModifiers());
+        this.spawnShockwave(killer.x, killer.y, 0xffd84d, 3.0);
+        soundEngine.playEventHorn();
+        this.setEventBanner(
+          `神器易主 · ${killer.name}`,
+          killer.isPlayer ? '坚持 22 秒登顶武林盟主！' : '击杀持有者抢夺八荒神剑！',
+          '#ffd84d',
+          5.5
+        );
+      }
     }
 
     this.spawnShockwave(victim.x, victim.y, victim.isBoss ? 0xff4d6d : 0xffd859, victim.isBoss ? 3.2 : 2.1);
@@ -1554,11 +1668,13 @@ export class BattleScene extends Phaser.Scene {
 
         gameBridge.emit('toast', {
           text: victim.isBoss
-            ? `斩杀剑尊 · +${dropCount}兵`
-            : wasLeader
-              ? `斩落天骄 · 悬赏 +${dropCount}兵`
-              : `斩杀 ${victim.name} · +${dropCount}兵`,
-          accent: victim.isBoss ? '#ff4d6d' : wasLeader ? '#ffe066' : '#ffd859',
+            ? `斩杀剑皇 · 必爆神品神兵！`
+            : hadRelic
+              ? `夺得神器 · 斩杀 ${victim.name}！`
+              : wasLeader
+                ? `斩落天骄 · 悬赏 +${dropCount}兵`
+                : `斩杀 ${victim.name} · +${dropCount}兵`,
+          accent: victim.isBoss ? '#ff4d6d' : hadRelic || wasLeader ? '#ffe066' : '#ffd859',
         });
       }
     }
@@ -1651,14 +1767,7 @@ export class BattleScene extends Phaser.Scene {
           if (collector.isPlayer) {
             saveManager.recordDiscovery(loot.quality, loot.element);
             soundEngine.playPickup(loot.quality);
-            for (const syn of newSynergies) {
-              this.spawnShockwave(collector.x, collector.y, 0xffe48c, 2.2);
-              gameBridge.emit('toast', {
-                text: `羁绊激活 · ${syn.name}`,
-                subtext: syn.desc,
-                accent: syn.color,
-              });
-            }
+            this.announceSynergies(newSynergies);
             if (synthesized.length > 0) {
               const highest = synthesized[synthesized.length - 1];
               const qCfg = getQuality(highest.toTier);
@@ -1720,12 +1829,14 @@ export class BattleScene extends Phaser.Scene {
     }
     return SYNERGIES.map((syn) => {
       const count = counts[syn.element] ?? 0;
+      const tier1Done = count >= syn.threshold;
+      const tier2Done = count >= syn.awakenedThreshold;
       return {
-        name: syn.name,
+        name: tier1Done ? `觉醒·${syn.awakenedName}` : syn.name,
         count,
-        threshold: syn.threshold,
+        threshold: tier1Done ? syn.awakenedThreshold : syn.threshold,
         color: syn.color,
-        active: count >= syn.threshold,
+        active: tier2Done,
       };
     })
       .filter((x) => x.count > 0)
@@ -1858,18 +1969,62 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.worldEventTimer -= dt;
-    if (this.worldEventTimer > 0) return;
-    this.worldEventTimer = 26 + Math.random() * 10;
+    // Guaranteed first Eight-Wastelands Relic drop around 38s if none active yet!
+    const hasRelicActive =
+      this.landmarks.some((l) => l.active && l.kind === 'relic') ||
+      this.cultivators.some((c) => c.alive && c.hasRelic);
+    const forceRelicSpawn = !this.relicSpawnedThisMatch && !hasRelicActive && this.elapsedSec >= 38;
+    if (!forceRelicSpawn && this.worldEventTimer > 0) return;
+    if (!forceRelicSpawn) {
+      this.worldEventTimer = 25 + Math.random() * 9;
+    }
 
-    if (this.landmarks.length >= 2) return;
+    if (!forceRelicSpawn && this.landmarks.length >= 2) return;
 
     const roll = Math.random();
     const angle = Math.random() * Math.PI * 2;
-    const dist = Math.random() * Math.max(220, this.safeZoneRadius * 0.65);
+    const dist = Math.random() * Math.max(200, this.safeZoneRadius * 0.58);
     const ex = this.safeZoneX + Math.cos(angle) * dist;
     const ey = this.safeZoneY + Math.sin(angle) * dist;
 
-    if (roll < 0.32) {
+    if (forceRelicSpawn || (!hasRelicActive && roll >= 0.82)) {
+      this.relicSpawnedThisMatch = true;
+      const sprite = this.add
+        .image(ex, ey, getSwordTextureKey(6, 'thunder'))
+        .setDepth(8)
+        .setScale(0.42);
+      const label = this.add
+        .text(ex, ey - 54, '★八荒神剑★', {
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#ffe46b',
+          stroke: '#3a1406',
+          strokeThickness: 3.5,
+          resolution: RENDER_DPR,
+        })
+        .setOrigin(0.5)
+        .setDepth(21);
+      this.landmarks.push({
+        id: this.nextLandmarkId++,
+        kind: 'relic',
+        x: ex,
+        y: ey,
+        active: true,
+        hp: 100,
+        maxHp: 100,
+        ttl: 50,
+        sprite,
+        label,
+      });
+      this.spawnShockwave(ex, ey, 0xffd84d, 3.6);
+      this.spawnShockwave(ex, ey, 0xff5268, 2.4);
+      soundEngine.playEventHorn();
+      soundEngine.playVoice('event_divine', 4, 2000);
+      this.setEventBanner('八荒神剑降世！', '抢夺神器获+30%战力 · 全图通缉', '#ffe066', 6);
+      return;
+    }
+
+    if (roll < 0.30) {
       // Spawn Spirit Chest
       const sprite = this.add.image(ex, ey, 'landmark_chest').setDepth(7).setScale(0.9);
       const label = this.add
@@ -1949,14 +2104,41 @@ export class BattleScene extends Phaser.Scene {
     for (let i = this.landmarks.length - 1; i >= 0; i--) {
       const lm = this.landmarks[i];
       lm.ttl -= dt;
-      lm.sprite.rotation += dt * (lm.kind === 'tomb' ? 0.3 : 0);
+      lm.sprite.rotation += dt * (lm.kind === 'tomb' ? 0.3 : lm.kind === 'relic' ? 1.4 : 0);
 
       let expired = lm.ttl <= 0;
 
       for (const c of this.cultivators) {
         if (!c.alive) continue;
         const d = Math.hypot(c.x - lm.x, c.y - lm.y);
-        if (lm.kind === 'chest' && d < c.formation.outerRadius + 32) {
+        if (lm.kind === 'relic' && d < c.formation.outerRadius + 36) {
+          c.relicTimer = 25;
+          c.relicAwarded = false;
+          const el = rollSwordElement(0.9);
+          const res = c.addSword(6, el, 1);
+          c.formation.refreshStats(c.getStatModifiers());
+          this.spawnShockwave(lm.x, lm.y, 0xffd84d, 3.5);
+          this.spawnSparkBurst(lm.x, lm.y, 0xffe478, 20);
+          soundEngine.playEventHorn();
+          soundEngine.playBreakthrough();
+          if (c.isPlayer) {
+            saveManager.recordDiscovery(6, el);
+            this.announceSynergies(res.newSynergies);
+            this.cameras.main.shake(220, 0.008);
+            this.spawnDamageText(c.x, c.y - 42, '★夺得八荒神剑！', '#ffe46b');
+            if (res.realmUp !== null) {
+              this.triggerPlayerBreakthrough(res.realmUp);
+            }
+          }
+          this.setEventBanner(
+            `神器归属 · ${c.name}`,
+            c.isPlayer ? '全图AI围剿中 · 坚持25秒封盟主！' : '全图通缉 · 击杀可抢夺神剑！',
+            '#ffe066',
+            6
+          );
+          expired = true;
+          break;
+        } else if (lm.kind === 'chest' && d < c.formation.outerRadius + 32) {
           // Burst open chest!
           const count = 9;
           for (let k = 0; k < count; k++) {
@@ -2185,6 +2367,449 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Tier 2 Elemental Awakening active world effects (二阶终极流派觉醒):
+   * - 九天引雷阵 (8雷): Auto sky lightning bolt + chain jump every 2.2s
+   * - 绝对零度域 (8冰): Permanent 215px frost domain chilling & damaging nearby foes every 0.85s
+   * - 红莲业火轮 (8火): Moving drops burning flame patches scorching enemies
+   * - 不动明王阵 (7重): Periodic golden knockback pulse every 2.8s (plus passive 20% DR + CC immunity)
+   */
+  private updateAwakeningEffects(dt: number): void {
+    const p = this.player;
+    if (!p?.alive) return;
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+
+    // 1. 九天引雷阵 (Thunder Tier 2)
+    if (p.hasAwakened('thunder_array')) {
+      this.awakenThunderTick -= dt;
+      if (this.awakenThunderTick <= 0) {
+        let nearest: CultivatorEntity | null = null;
+        let bestD = 370;
+        for (const c of this.cultivators) {
+          if (!c.alive || c.isPlayer) continue;
+          const d = Math.hypot(c.x - p.x, c.y - p.y);
+          if (d < bestD) {
+            bestD = d;
+            nearest = c;
+          }
+        }
+        if (nearest) {
+          this.awakenThunderTick = 2.2;
+          const baseDmg = 38 + p.realmIndex * 10;
+          const dmg = Math.max(14, Math.round(baseDmg * (nearest.shieldActive ? 0.55 : 1)));
+          this.spawnSkyLightningPillar(nearest.x, nearest.y);
+          nearest.takeDirectDamage(dmg);
+          nearest.triggerHitFlash();
+          if (showDmg) this.spawnDamageText(nearest.x, nearest.y - 26, `⚡-${dmg}`, '#9cd8ff');
+          // Chain jump to a 2nd nearby enemy
+          for (const other of this.cultivators) {
+            if (!other.alive || other.isPlayer || other.id === nearest.id) continue;
+            if (Math.hypot(other.x - nearest.x, other.y - nearest.y) <= 210) {
+              const chainDmg = Math.max(10, Math.round(dmg * 0.65));
+              this.spawnLightningArc(nearest.x, nearest.y, other.x, other.y);
+              other.takeDirectDamage(chainDmg);
+              other.triggerHitFlash();
+              if (showDmg) this.spawnDamageText(other.x, other.y - 22, `⚡-${chainDmg}`, '#b894ff');
+              if (other.hp <= 0 && other.alive) {
+                other.alive = false;
+                this.handleCultivatorDeath(other, p);
+              }
+              break;
+            }
+          }
+          if (nearest.hp <= 0 && nearest.alive) {
+            nearest.alive = false;
+            this.handleCultivatorDeath(nearest, p);
+          }
+        } else {
+          this.awakenThunderTick = 0.35;
+        }
+      }
+    }
+
+    // 2. 绝对零度域 (Ice Tier 2)
+    if (p.hasAwakened('ice_array')) {
+      this.awakenIceTick -= dt;
+      if (this.awakenIceTick <= 0) {
+        this.awakenIceTick = 0.85;
+        const frostDmg = 15 + p.realmIndex * 5;
+        for (const t of this.cultivators) {
+          if (!this.matchRunning) break;
+          if (!t.alive || t.isPlayer) continue;
+          if (Math.hypot(t.x - p.x, t.y - p.y) <= 215) {
+            t.applyChill(2.0);
+            const dmg = Math.max(6, Math.round(frostDmg * (t.shieldActive ? 0.55 : 1)));
+            t.takeDirectDamage(dmg);
+            t.triggerHitFlash();
+            this.spawnSparkBurst(t.x, t.y, 0x6cf5ff, 4);
+            if (showDmg) this.spawnDamageText(t.x, t.y - 20, `❄️-${dmg}`, '#7ef7ff');
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, p);
+            }
+          }
+        }
+      }
+    }
+
+    // 3. 红莲业火轮 (Fire Tier 2) — leave sizzling fire trail patches behind while moving!
+    if (p.hasAwakened('fire_array')) {
+      this.awakenFireDropTick -= dt;
+      const moving = Math.hypot(p.vx, p.vy) > 30 || p.dashing;
+      if (this.awakenFireDropTick <= 0 && moving && this.fireZones.length < 8) {
+        this.awakenFireDropTick = 0.42;
+        const sprite = this.add
+          .arc(p.x, p.y + 6, 54, 0, 360, false, 0xff4d1f, 0.24)
+          .setStrokeStyle(2.4, 0xffaa3b, 0.78)
+          .setDepth(4);
+        this.fireZones.push({
+          x: p.x,
+          y: p.y + 6,
+          radius: 56,
+          ownerId: p.id,
+          ttl: 2.8,
+          maxTtl: 2.8,
+          tick: 0.15,
+          sprite,
+        });
+      }
+    }
+
+    // 4. 不动明王阵 (Heavy Tier 2) — periodic golden shockwave pushing close attackers away!
+    if (p.hasAwakened('heavy_array')) {
+      this.awakenHeavyTick -= dt;
+      if (this.awakenHeavyTick <= 0) {
+        let hitAny = false;
+        const pulseDmg = 14 + p.realmIndex * 4;
+        for (const t of this.cultivators) {
+          if (!this.matchRunning) break;
+          if (!t.alive || t.isPlayer) continue;
+          const dx = t.x - p.x;
+          const dy = t.y - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d <= 210) {
+            hitAny = true;
+            if (d > 1) t.applyKnockback((dx / d) * 215, (dy / d) * 215);
+            t.takeDirectDamage(pulseDmg);
+            t.triggerHitFlash();
+            if (showDmg) this.spawnDamageText(t.x, t.y - 20, `-${pulseDmg}`, '#ffd859');
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, p);
+            }
+          }
+        }
+        if (hitAny) {
+          this.awakenHeavyTick = 2.8;
+          this.spawnShockwave(p.x, p.y, 0xffd04d, 2.2);
+        } else {
+          this.awakenHeavyTick = 0.4;
+        }
+      }
+    }
+  }
+
+  private updateFireZones(dt: number): void {
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+    for (let i = this.fireZones.length - 1; i >= 0; i--) {
+      const fz = this.fireZones[i];
+      fz.ttl -= dt;
+      if (fz.ttl <= 0) {
+        fz.sprite.destroy();
+        this.fireZones.splice(i, 1);
+        continue;
+      }
+      fz.sprite.setAlpha(Math.min(0.85, (fz.ttl / fz.maxTtl) * 0.9));
+      fz.tick -= dt;
+      if (fz.tick <= 0) {
+        fz.tick = 0.52;
+        const owner = this.player?.id === fz.ownerId ? this.player : null;
+        const dmg = 17 + (owner?.realmIndex ?? 0) * 5;
+        for (const t of this.cultivators) {
+          if (!this.matchRunning) break;
+          if (!t.alive || t.id === fz.ownerId) continue;
+          if (Math.hypot(t.x - fz.x, t.y - fz.y) <= fz.radius + 16) {
+            t.takeDirectDamage(dmg);
+            t.triggerHitFlash();
+            this.spawnSparkBurst(t.x, t.y, 0xff6224, 4);
+            if (owner?.isPlayer && showDmg) {
+              this.spawnDamageText(t.x, t.y - 18, `🔥-${dmg}`, '#ff8a4c');
+            }
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, owner);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * MOBA-style Boss Red-Zone Telegraph Skills (天劫剑皇红圈剑雨 & 红线断空斩)
+   */
+  private updateBossSkills(dt: number): void {
+    for (const boss of this.cultivators) {
+      if (!boss.alive || !boss.isBoss) continue;
+      if (boss.bossWindupTimer > 0 || boss.bossChargeTimer > 0 || boss.bossVulnerableTimer > 0) continue;
+
+      const curCd = (this.bossSkillCooldowns.get(boss.id) ?? 3.5) - dt;
+      if (curCd > 0) {
+        this.bossSkillCooldowns.set(boss.id, curCd);
+        continue;
+      }
+
+      // Prefer player if within 560px, otherwise nearest rival
+      let target: CultivatorEntity | null = null;
+      if (this.player?.alive && Math.hypot(this.player.x - boss.x, this.player.y - boss.y) <= 560) {
+        target = this.player;
+      } else {
+        let bestD = 540;
+        for (const c of this.cultivators) {
+          if (!c.alive || c.id === boss.id) continue;
+          const d = Math.hypot(c.x - boss.x, c.y - boss.y);
+          if (d < bestD) {
+            bestD = d;
+            target = c;
+          }
+        }
+      }
+      if (!target) {
+        this.bossSkillCooldowns.set(boss.id, 1.0);
+        continue;
+      }
+
+      this.bossSkillCooldowns.set(boss.id, 5.8);
+      const toggle = this.bossSkillToggle.get(boss.id) ?? 0;
+      this.bossSkillToggle.set(boss.id, (toggle + 1) % 2);
+
+      if (toggle === 0) {
+        // Skill 1: 八荒剑雨 (4 Red-Circle AoE Warning Zones!)
+        this.spawnDamageText(boss.x, boss.y - 54, '⚠️八荒剑雨！', '#ff5268');
+        const offsets = [
+          { dx: 0, dy: 0 },
+          { dx: target.vx * 0.48, dy: target.vy * 0.48 },
+          { dx: 115, dy: -72 },
+          { dx: -115, dy: 72 },
+        ];
+        for (const off of offsets) {
+          const cx = target.x + off.dx;
+          const cy = target.y + off.dy;
+          const gfx = this.add.graphics().setDepth(6);
+          this.bossTelegraphs.push({
+            kind: 'circle',
+            bossId: boss.id,
+            x: cx,
+            y: cy,
+            radius: 76,
+            angle: 0,
+            length: 0,
+            width: 0,
+            ttl: 1.25,
+            maxTtl: 1.25,
+            damage: 42 + boss.realmIndex * 8,
+            gfx,
+          });
+        }
+      } else {
+        // Skill 2: 剑皇断空斩 (Red-Line Charge Dash Telegraph!)
+        const angle = Math.atan2(target.y - boss.y, target.x - boss.x);
+        boss.bossWindupTimer = 1.05;
+        this.spawnDamageText(boss.x, boss.y - 54, '⚠️断空斩！', '#ff5268');
+        const gfx = this.add.graphics().setDepth(6);
+        this.bossTelegraphs.push({
+          kind: 'line',
+          bossId: boss.id,
+          x: boss.x,
+          y: boss.y,
+          radius: 0,
+          angle,
+          length: 360,
+          width: 64,
+          ttl: 1.05,
+          maxTtl: 1.05,
+          damage: 46 + boss.realmIndex * 9,
+          gfx,
+        });
+      }
+    }
+  }
+
+  private updateBossTelegraphs(dt: number): void {
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+    for (let i = this.bossTelegraphs.length - 1; i >= 0; i--) {
+      const tg = this.bossTelegraphs[i];
+      tg.ttl -= dt;
+      const progress = Math.max(0, Math.min(1, 1 - tg.ttl / tg.maxTtl));
+      const boss = this.cultivators.find((c) => c.id === tg.bossId && c.alive) ?? null;
+      if (!boss) {
+        tg.gfx.destroy();
+        this.bossTelegraphs.splice(i, 1);
+        continue;
+      }
+
+      tg.gfx.clear();
+      if (tg.kind === 'circle') {
+        // Red MOBA danger ring + expanding inner fill showing exact impact timing!
+        tg.gfx.fillStyle(0xff2a4b, 0.14 + progress * 0.22);
+        tg.gfx.fillCircle(tg.x, tg.y, tg.radius * progress);
+        tg.gfx.lineStyle(3, 0xff4060, 0.9);
+        tg.gfx.strokeCircle(tg.x, tg.y, tg.radius);
+        tg.gfx.lineStyle(1.5, 0xffd0d8, 0.65);
+        tg.gfx.strokeCircle(tg.x, tg.y, tg.radius * progress);
+      } else {
+        // Red directional charge lane
+        const cos = Math.cos(tg.angle);
+        const sin = Math.sin(tg.angle);
+        const nx = -sin * (tg.width * 0.5);
+        const ny = cos * (tg.width * 0.5);
+        const ex = tg.x + cos * tg.length;
+        const ey = tg.y + sin * tg.length;
+        const fx = tg.x + cos * (tg.length * progress);
+        const fy = tg.y + sin * (tg.length * progress);
+
+        tg.gfx.fillStyle(0xff2a4b, 0.16);
+        tg.gfx.beginPath();
+        tg.gfx.moveTo(tg.x + nx, tg.y + ny);
+        tg.gfx.lineTo(ex + nx, ey + ny);
+        tg.gfx.lineTo(ex - nx, ey - ny);
+        tg.gfx.lineTo(tg.x - nx, tg.y - ny);
+        tg.gfx.closePath();
+        tg.gfx.fillPath();
+
+        tg.gfx.fillStyle(0xff3858, 0.34);
+        tg.gfx.beginPath();
+        tg.gfx.moveTo(tg.x + nx, tg.y + ny);
+        tg.gfx.lineTo(fx + nx, fy + ny);
+        tg.gfx.lineTo(fx - nx, fy - ny);
+        tg.gfx.lineTo(tg.x - nx, tg.y - ny);
+        tg.gfx.closePath();
+        tg.gfx.fillPath();
+
+        tg.gfx.lineStyle(2.8, 0xff526e, 0.92);
+        tg.gfx.strokePoints(
+          [
+            { x: tg.x + nx, y: tg.y + ny },
+            { x: ex + nx, y: ey + ny },
+            { x: ex - nx, y: ey - ny },
+            { x: tg.x - nx, y: tg.y - ny },
+          ],
+          true
+        );
+      }
+
+      if (tg.ttl <= 0) {
+        tg.gfx.destroy();
+        this.bossTelegraphs.splice(i, 1);
+        if (!boss) continue;
+
+        if (tg.kind === 'circle') {
+          this.spawnShockwave(tg.x, tg.y, 0xff4260, 1.85);
+          this.spawnSparkBurst(tg.x, tg.y, 0xff627a, 12);
+          if (this.player?.alive && Math.hypot(this.player.x - tg.x, this.player.y - tg.y) < 380) {
+            this.cameras.main.shake(120, 0.005);
+          }
+          for (const t of this.cultivators) {
+            if (!this.matchRunning) break;
+            if (!t.alive || t.id === boss.id) continue;
+            if (Math.hypot(t.x - tg.x, t.y - tg.y) <= tg.radius + 14) {
+              const dmg = Math.max(12, Math.round(tg.damage * (t.compactMode ? 0.78 : 1)));
+              const { shieldBlocked } = t.takeDirectDamage(dmg);
+              t.triggerHitFlash();
+              if (t.isPlayer) {
+                soundEngine.playClash(1.5);
+                if (showDmg) {
+                  this.spawnDamageText(
+                    t.x,
+                    t.y - 24,
+                    shieldBlocked > 0 ? `盾-${dmg}` : `-${dmg}`,
+                    shieldBlocked > 0 ? '#7ef6ff' : '#ff4d6d'
+                  );
+                }
+              }
+              if (t.hp <= 0 && t.alive) {
+                t.alive = false;
+                this.handleCultivatorDeath(t, boss);
+              }
+            }
+          }
+        } else {
+          // Execute Boss charge rush along the red lane + leave 1.35s vulnerable recovery window!
+          const chargeSpeed = 860;
+          boss.bossChargeVx = Math.cos(tg.angle) * chargeSpeed;
+          boss.bossChargeVy = Math.sin(tg.angle) * chargeSpeed;
+          boss.bossChargeTimer = 0.42;
+          boss.bossVulnerableTimer = 1.75; // 0.42s charge + ~1.33s counterplay window
+          this.spawnSlashVfx(boss.x + Math.cos(tg.angle) * 60, boss.y + Math.sin(tg.angle) * 60, tg.angle, 0xff4260);
+          soundEngine.playDash();
+
+          const cos = Math.cos(tg.angle);
+          const sin = Math.sin(tg.angle);
+          for (const t of this.cultivators) {
+            if (!this.matchRunning) break;
+            if (!t.alive || t.id === boss.id) continue;
+            const rx = t.x - tg.x;
+            const ry = t.y - tg.y;
+            const along = rx * cos + ry * sin;
+            const perp = Math.abs(-rx * sin + ry * cos);
+            if (along >= -20 && along <= tg.length + 20 && perp <= tg.width * 0.5 + 16) {
+              const dmg = Math.max(14, Math.round(tg.damage * (t.compactMode ? 0.78 : 1)));
+              const { shieldBlocked } = t.takeDirectDamage(dmg);
+              t.triggerHitFlash();
+              t.applyKnockback(cos * 240, sin * 240);
+              if (t.isPlayer) {
+                soundEngine.playClash(1.6);
+                this.cameras.main.shake(180, 0.007);
+                if (showDmg) {
+                  this.spawnDamageText(
+                    t.x,
+                    t.y - 24,
+                    shieldBlocked > 0 ? `盾-${dmg}` : `-${dmg}`,
+                    shieldBlocked > 0 ? '#7ef6ff' : '#ff4d6d'
+                  );
+                }
+              }
+              if (t.hp <= 0 && t.alive) {
+                t.alive = false;
+                this.handleCultivatorDeath(t, boss);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private updateRelicState(dt: number): void {
+    for (const c of this.cultivators) {
+      if (!c.alive || c.relicTimer <= 0) continue;
+      c.relicTimer = Math.max(0, c.relicTimer - dt);
+      if (c.relicTimer <= 0 && !c.relicAwarded) {
+        c.relicAwarded = true;
+        c.formation.refreshStats(c.getStatModifiers());
+        // Survived the full map-wide Relic Manhunt!
+        const hpBoost = Math.round(c.maxHp * 0.25);
+        c.maxHp += hpBoost;
+        c.healHp(c.maxHp * 0.55);
+        const bonusEl = rollSwordElement(0.95);
+        const res = c.addSword(6, bonusEl, 1);
+        this.spawnShockwave(c.x, c.y, 0xffd84d, 3.8);
+        this.spawnSparkBurst(c.x, c.y, 0xffe88c, 24);
+        if (c.isPlayer) {
+          this.relicBonusStones += 40;
+          saveManager.recordDiscovery(6, bonusEl);
+          this.announceSynergies(res.newSynergies);
+          soundEngine.playBreakthrough();
+          this.cameras.main.shake(240, 0.008);
+          this.setEventBanner('八荒认证 · 武林盟主！', '生命上限+25% · 赐神品神兵 · +40灵石', '#ffe46b', 6);
+          if (res.realmUp !== null) {
+            this.triggerPlayerBreakthrough(res.realmUp);
+          }
+        }
+      }
+    }
+  }
+
   private updateSwordRain(dt: number): void {
     if (this.swordRainTimer > 0) {
       this.swordRainTimer = Math.max(0, this.swordRainTimer - dt);
@@ -2370,20 +2995,21 @@ export class BattleScene extends Phaser.Scene {
       const dx = lm.x - this.player.x;
       const dy = lm.y - this.player.y;
       if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) continue;
+      const isRelic = lm.kind === 'relic';
       candidates.push({
         wx: lm.x,
         wy: lm.y,
         dist: Math.hypot(dx, dy),
-        ringColor: lm.kind === 'chest' ? 0xffd84d : 0x5ee8dc,
-        fillColor: lm.kind === 'chest' ? 0x5c3608 : 0x10403b,
-        label: lm.kind === 'chest' ? '匣' : '冢',
-        textColor: lm.kind === 'chest' ? '#ffe88a' : '#8ef7ee',
-        priority: 90,
+        ringColor: isRelic ? 0xffe46b : lm.kind === 'chest' ? 0xffd84d : 0x5ee8dc,
+        fillColor: isRelic ? 0x7d1c12 : lm.kind === 'chest' ? 0x5c3608 : 0x10403b,
+        label: isRelic ? '神' : lm.kind === 'chest' ? '匣' : '冢',
+        textColor: isRelic ? '#fff3a8' : lm.kind === 'chest' ? '#ffe88a' : '#8ef7ee',
+        priority: isRelic ? 99 : 90,
         pulse: true,
       });
     }
 
-    // 2. Off-screen enemy cultivators (smartly prioritize Boss, nearby threats & closest prey!)
+    // 2. Off-screen enemy cultivators (smartly prioritize Relic Holder, Boss, nearby threats & closest prey!)
     const playerPower = Math.max(20, this.player.formation.totalPower);
     const offscreenEnemies: IndicatorTarget[] = [];
     for (let i = 0; i < this.cultivators.length; i++) {
@@ -2400,7 +3026,19 @@ export class BattleScene extends Phaser.Scene {
           ? `${(enemy.formation.totalPower / 1000).toFixed(1)}k`
           : `${enemy.formation.totalPower}`;
 
-      if (enemy.isBoss) {
+      if (enemy.hasRelic) {
+        offscreenEnemies.push({
+          wx: enemy.x,
+          wy: enemy.y,
+          dist,
+          ringColor: 0xffe46b,
+          fillColor: 0x8f1a10,
+          label: '神',
+          textColor: '#fff4ad',
+          priority: 105,
+          pulse: true,
+        });
+      } else if (enemy.isBoss) {
         offscreenEnemies.push({
           wx: enemy.x,
           wy: enemy.y,
@@ -2761,6 +3399,13 @@ export class BattleScene extends Phaser.Scene {
     const shieldTotal = this.player.shieldBaseCd * this.player.guardCdMult;
 
     const activeBuffs: HudSnapshot['activeBuffs'] = [];
+    if (this.player.hasRelic) {
+      activeBuffs.push({
+        id: 'relic',
+        label: `★神器·战力+30% ${Math.ceil(this.player.relicTimer)}s`,
+        color: '#ffe46b',
+      });
+    }
     if (this.player.burstActive) {
       const ch = this.player.character;
       activeBuffs.push({
@@ -2853,9 +3498,12 @@ export class BattleScene extends Phaser.Scene {
       activeSynergies: this.player.activeSynergies.map((syn) => ({
         id: syn.id,
         name: syn.name,
+        awakenedName: syn.awakenedName,
         short: syn.short,
         color: syn.color,
         desc: syn.desc,
+        awakenedDesc: syn.awakenedDesc,
+        awakened: syn.awakened,
       })),
       activeBuffs,
       minimap: {
@@ -2867,7 +3515,11 @@ export class BattleScene extends Phaser.Scene {
         safeZoneY: this.safeZoneY,
         safeZoneRadius: this.safeZoneRadius,
         targetZoneRadius: this.targetZoneRadius,
-        hasShrinkZone: GAME_MODES[this.mode].hasShrinkZone,
+        hasShrinkZone: this.mode === 'survival',
+        relicHolder: (() => {
+          const rh = alive.find((c) => c.hasRelic);
+          return rh ? { x: rh.x, y: rh.y, isPlayer: rh.isPlayer } : null;
+        })(),
         enemies: alive
           .filter((c) => !c.isPlayer)
           .map((c) => {
@@ -2924,6 +3576,7 @@ export class BattleScene extends Phaser.Scene {
       swordsDevoured: this.player.swordsDevoured,
       survivalSec: this.elapsedSec,
       realmIndex: this.player.realmIndex,
+      bonusStones: this.relicBonusStones,
     });
     void cloudSaveService.syncUp(true);
 

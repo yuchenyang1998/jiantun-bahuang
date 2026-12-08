@@ -253,8 +253,13 @@ export interface MinimapSnapshot {
   landmarks: Array<{
     x: number;
     y: number;
-    kind: 'chest' | 'tomb';
+    kind: 'chest' | 'tomb' | 'relic';
   }>;
+  relicHolder?: {
+    x: number;
+    y: number;
+    isPlayer: boolean;
+  } | null;
   rareSwords: Array<{
     x: number;
     y: number;
@@ -322,8 +327,17 @@ export interface HudSnapshot {
   activeEventBanner: { title: string; subtitle: string; color: string } | null;
   topQualityTier: QualityTier;
   talentsCount: number;
-  activeSynergies: Array<{ id: string; name: string; short: string; color: string; desc: string }>;
-  activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza' | 'burst' | 'shield' | 'frenzy'; label: string; color: string }>;
+  activeSynergies: Array<{
+    id: string;
+    name: string;
+    awakenedName: string;
+    short: string;
+    color: string;
+    desc: string;
+    awakenedDesc: string;
+    awakened: boolean;
+  }>;
+  activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza' | 'burst' | 'shield' | 'frenzy' | 'relic'; label: string; color: string }>;
   minimap: MinimapSnapshot;
 }
 

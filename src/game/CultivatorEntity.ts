@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { getQuality } from '../config/qualities';
 import { getRealmByPower, REALMS } from '../config/realms';
-import { computeActiveSynergies, sumSynergyEffects, type SynergyConfig } from '../config/synergies';
+import { computeActiveSynergies, sumSynergyEffects, type ActiveSynergy, type SynergyConfig } from '../config/synergies';
 import { getCultivatorTextureKey, getSwordTextureKey } from '../graphics/TextureBakery';
 import { RENDER_DPR } from './renderScale';
 import type {
@@ -88,9 +88,18 @@ export class CultivatorEntity implements CombatantView {
   public synthesisThresholdReduction = 0;
   public maxVisualSwords: number;
 
-  public activeSynergies: SynergyConfig[] = [];
+  public activeSynergies: ActiveSynergy[] = [];
   private synergyEffects = sumSynergyEffects([]);
   private lastSynergyCountCheck = -1;
+
+  // Eight-Wastelands Relic holder state & Boss telegraph windup/recovery timers
+  public relicTimer = 0;
+  public relicAwarded = false;
+  public bossWindupTimer = 0;
+  public bossVulnerableTimer = 0;
+  public bossChargeVx = 0;
+  public bossChargeVy = 0;
+  public bossChargeTimer = 0;
 
   // Active skills & status timers
   public dashTimer = 0;
@@ -128,6 +137,8 @@ export class CultivatorEntity implements CombatantView {
   private readonly vortexSprite: Phaser.GameObjects.Image;
   private readonly shieldGraphics: Phaser.GameObjects.Arc;
   private readonly chillRingGraphics: Phaser.GameObjects.Arc;
+  private readonly frostDomainGraphics: Phaser.GameObjects.Arc;
+  private readonly relicHaloGraphics: Phaser.GameObjects.Arc;
   private readonly labelText: Phaser.GameObjects.Text;
   private readonly hpBarGfx: Phaser.GameObjects.Graphics;
   private readonly crownSprite: Phaser.GameObjects.Image;
@@ -201,6 +212,20 @@ export class CultivatorEntity implements CombatantView {
       .setDepth(15)
       .setVisible(false);
 
+    // Tier 2 Ice Awakening permanent frost domain aura (绝对零度域)
+    this.frostDomainGraphics = scene.add
+      .arc(this.x, this.y, 215, 0, 360, false, 0x5cf0ff, 0.08)
+      .setStrokeStyle(2.4, 0x7ef7ff, 0.62)
+      .setDepth(5)
+      .setVisible(false);
+
+    // Eight-Wastelands Relic blazing golden-crimson halo (神器持有者光环)
+    this.relicHaloGraphics = scene.add
+      .arc(this.x, this.y, 44, 0, 360, false, 0xffd04d, 0.14)
+      .setStrokeStyle(3.5, 0xffc83b, 0.92)
+      .setDepth(15)
+      .setVisible(false);
+
     // 2.5D upright Wulin hero avatar (high-res painted Guoman sprite)
     const texKey = init.character
       ? getCultivatorTextureKey(init.character.id)
@@ -257,19 +282,38 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public get shieldActive(): boolean {
-    return this.shieldTimer > 0 && this.shieldHp > 0;
+    return this.shieldHp > 0;
+  }
+
+  public get hasRelic(): boolean {
+    return this.relicTimer > 0;
+  }
+
+  public hasAwakened(id: SynergyConfig['id']): boolean {
+    for (let i = 0; i < this.activeSynergies.length; i++) {
+      const s = this.activeSynergies[i];
+      if (s.id === id && s.awakened) return true;
+    }
+    return false;
   }
 
   public get burstAtkBonus(): number {
-    return this.character?.burstAtkBonus ?? 0.42;
+    return (this.character?.burstAtkBonus ?? 0.42) + (this.hasRelic ? 0.25 : 0);
   }
 
   public get burstDefFactor(): number {
-    return this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 0.7 : 1;
+    const lotusDef = this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 0.7 : 1;
+    const heavyDef = this.synergyEffects.heavyAegis ? 0.8 : 1;
+    const vulnMult = this.bossVulnerableTimer > 0 ? 1.35 : 1;
+    return lotusDef * heavyDef * vulnMult;
   }
 
   public get immuneControl(): boolean {
-    return this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy';
+    return (
+      (this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy') ||
+      this.synergyEffects.heavyAegis ||
+      this.bossChargeTimer > 0
+    );
   }
 
   public get thunderBonus(): number {
@@ -313,6 +357,7 @@ export class CultivatorEntity implements CombatantView {
     const frenzyFactor = this.frenzyTimer > 0 ? 1 + Math.max(0.24, this.devourFrenzyBonus) : 1;
     const windFactor = this.windBoostTimer > 0 ? 1.32 : 1;
     const plazaFactor = this.plazaBuffActive ? 1.12 : 1;
+    const relicFactor = this.hasRelic ? 1.2 : 1;
     const synergyFactor = 1 + this.synergyEffects.orbitSpeedBonus;
     const stanceFactor = this.compactMode ? 1.35 : 1;
     return (
@@ -323,6 +368,7 @@ export class CultivatorEntity implements CombatantView {
       frenzyFactor *
       windFactor *
       plazaFactor *
+      relicFactor *
       synergyFactor *
       stanceFactor
     );
@@ -334,6 +380,7 @@ export class CultivatorEntity implements CombatantView {
     const burstMove = this.burstTimer > 0 ? 1.16 : 1;
     const frenzyFactor = this.frenzyTimer > 0 ? 1.26 : 1;
     const windFactor = this.windBoostTimer > 0 ? 1.45 : 1;
+    const relicMove = this.hasRelic ? 1.22 : 1;
     // Slight nimble bonus when low sword count (allows retreat/kiting)
     const nimbleBonus = this.formation.swords.length <= 5 ? 1.09 : 1;
     return (
@@ -343,6 +390,7 @@ export class CultivatorEntity implements CombatantView {
       burstMove *
       frenzyFactor *
       windFactor *
+      relicMove *
       nimbleBonus
     );
   }
@@ -373,9 +421,7 @@ export class CultivatorEntity implements CombatantView {
 
   public takeDirectDamage(rawDmg: number): { hpLost: number; shieldBlocked: number } {
     if (!this.alive || rawDmg <= 0) return { hpLost: 0, shieldBlocked: 0 };
-    // Lin Qingxuan 青莲剑域 grants 30% damage reduction during ultimate
-    const lotusDef = this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 0.7 : 1;
-    let remaining = rawDmg * lotusDef;
+    let remaining = rawDmg * this.burstDefFactor;
     let shieldBlocked = 0;
     if (this.shieldHp > 0) {
       shieldBlocked = Math.min(this.shieldHp, remaining);
@@ -390,8 +436,9 @@ export class CultivatorEntity implements CombatantView {
 
   public getStatModifiers(): SwordStatModifiers {
     const stanceRadius = this.compactMode ? 0.68 : 1;
+    const relicAtk = this.hasRelic ? 1.3 : 1;
     return {
-      atkMult: (this.atkMult + this.synergyEffects.atkMultBonus) * (this.burstTimer > 0 ? 1.28 : 1),
+      atkMult: (this.atkMult + this.synergyEffects.atkMultBonus) * (this.burstTimer > 0 ? 1.28 : 1) * relicAtk,
       durabilityMult: this.durabilityMult + this.synergyEffects.durabilityMultBonus,
       radiusMult: this.radiusMult * (this.burstTimer > 0 ? 1.26 : 1) * stanceRadius,
       elementBonus: this.character?.elementBonus,
@@ -408,25 +455,28 @@ export class CultivatorEntity implements CombatantView {
     return this.compactMode;
   }
 
-  public recomputeSynergies(): SynergyConfig[] {
-    const prevIds = new Set(this.activeSynergies.map((s) => s.id));
+  public recomputeSynergies(): ActiveSynergy[] {
+    const prevTierById = new Map<string, number>();
+    for (const s of this.activeSynergies) {
+      prevTierById.set(s.id, s.tier);
+    }
     const next = computeActiveSynergies(this.formation.swords);
-    const newlyActivated = next.filter((s) => !prevIds.has(s.id));
-    const changed = next.length !== this.activeSynergies.length || newlyActivated.length > 0;
+    const newlyUpgraded = next.filter((s) => (prevTierById.get(s.id) ?? 0) < s.tier);
+    const changed = next.length !== this.activeSynergies.length || newlyUpgraded.length > 0;
     this.activeSynergies = next;
     this.synergyEffects = sumSynergyEffects(next);
     this.lastSynergyCountCheck = this.formation.totalLogicalSwords;
     if (changed) {
       this.formation.refreshStats(this.getStatModifiers());
     }
-    return newlyActivated;
+    return newlyUpgraded;
   }
 
   public addSword(
     quality: QualityTier,
     element: SwordElement,
     stack = 1
-  ): { synthesized: SynthesisEvent[]; realmUp: number | null; newSynergies: SynergyConfig[] } {
+  ): { synthesized: SynthesisEvent[]; realmUp: number | null; newSynergies: ActiveSynergy[] } {
     const { synthesized } = this.formation.addSword(quality, element, this.getStatModifiers(), stack);
     const newSynergies = this.recomputeSynergies();
     this.peakPower = Math.max(this.peakPower, this.formation.totalPower);
@@ -450,12 +500,14 @@ export class CultivatorEntity implements CombatantView {
     return null;
   }
 
-  public applyTalent(talent: TalentConfig): SynergyConfig[] {
-    const activated: SynergyConfig[] = [];
+  public applyTalent(talent: TalentConfig): ActiveSynergy[] {
+    const activated: ActiveSynergy[] = [];
     const addAndTrack = (q: QualityTier, el: SwordElement) => {
       const res = this.addSword(q, el);
       for (const syn of res.newSynergies) {
-        if (!activated.some((a) => a.id === syn.id)) activated.push(syn);
+        const idx = activated.findIndex((a) => a.id === syn.id);
+        if (idx === -1) activated.push(syn);
+        else if (syn.tier > activated[idx].tier) activated[idx] = syn;
       }
     };
     this.talentStacks[talent.id] = (this.talentStacks[talent.id] ?? 0) + 1;
@@ -590,8 +642,17 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public healHp(amount: number): void {
-    if (!this.alive) return;
-    this.hp = Math.min(this.maxHp, this.hp + amount);
+    if (!this.alive || amount <= 0) return;
+    const missing = Math.max(0, this.maxHp - this.hp);
+    const directHeal = Math.min(missing, amount);
+    this.hp += directHeal;
+    const overflow = amount - directHeal;
+    // Tier 2 Vampire Awakening (血海修罗阵): overheal converts into stackable Blood Shield up to 60% maxHp!
+    if (overflow > 0 && this.synergyEffects.overhealShield) {
+      const cap = Math.round(this.maxHp * 0.6);
+      this.shieldMaxHp = Math.max(this.shieldMaxHp, cap);
+      this.shieldHp = Math.min(cap, this.shieldHp + overflow);
+    }
   }
 
   public applyKnockback(kx: number, ky: number): void {
@@ -628,7 +689,7 @@ export class CultivatorEntity implements CombatantView {
     if (this.burstCd > 0) this.burstCd = Math.max(0, this.burstCd - cdDt);
     if (this.shieldTimer > 0) {
       this.shieldTimer = Math.max(0, this.shieldTimer - dt);
-      if (this.shieldTimer <= 0) {
+      if (this.shieldTimer <= 0 && !this.synergyEffects.overhealShield) {
         this.shieldHp = 0;
         this.shieldMaxHp = 0;
       }
@@ -639,16 +700,28 @@ export class CultivatorEntity implements CombatantView {
     if (this.windBoostTimer > 0) this.windBoostTimer = Math.max(0, this.windBoostTimer - dt);
     if (this.springHealVfxCd > 0) this.springHealVfxCd = Math.max(0, this.springHealVfxCd - dt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    if (this.bossWindupTimer > 0) this.bossWindupTimer = Math.max(0, this.bossWindupTimer - dt);
+    if (this.bossVulnerableTimer > 0) this.bossVulnerableTimer = Math.max(0, this.bossVulnerableTimer - dt);
+    if (this.bossChargeTimer > 0) this.bossChargeTimer = Math.max(0, this.bossChargeTimer - dt);
 
     if (wasBurst && this.burstTimer <= 0) {
       this.formation.recomputeLayout(this.getStatModifiers().radiusMult);
       this.formation.recomputeMetrics(this.getStatModifiers().radiusMult);
     }
 
-    // Apply movement + dash + knockback
+    // Apply movement + boss telegraph lock/charge + dash + knockback
     let moveX = this.vx;
     let moveY = this.vy;
-    if (this.dashTimer > 0) {
+    if (this.bossChargeTimer > 0) {
+      moveX = this.bossChargeVx;
+      moveY = this.bossChargeVy;
+    } else if (this.bossWindupTimer > 0) {
+      moveX = 0;
+      moveY = 0;
+    } else if (this.bossVulnerableTimer > 0) {
+      moveX *= 0.35;
+      moveY *= 0.35;
+    } else if (this.dashTimer > 0) {
       const dashSpeed = this.effectiveMoveSpeed * 2.55;
       moveX = this.dashDirX * dashSpeed;
       moveY = this.dashDirY * dashSpeed;
@@ -868,6 +941,26 @@ export class CultivatorEntity implements CombatantView {
       this.chillRingGraphics.setVisible(false);
     }
 
+    // Tier 2 Ice Awakening permanent Frost Domain visual (绝对零度域)
+    if (this.hasAwakened('ice_array')) {
+      const pulse = 0.52 + Math.sin(this.walkPhase * 0.5) * 0.18;
+      this.frostDomainGraphics.setVisible(true).setPosition(this.x, this.y).setAlpha(pulse);
+    } else {
+      this.frostDomainGraphics.setVisible(false);
+    }
+
+    // Eight-Wastelands Relic blazing golden halo (神器持有者)
+    if (this.hasRelic) {
+      const pulse = 0.72 + Math.sin(this.walkPhase * 1.1) * 0.24;
+      this.relicHaloGraphics
+        .setVisible(true)
+        .setPosition(this.x, this.y + 2)
+        .setRadius(42 + Math.sin(this.walkPhase * 0.9) * 4)
+        .setAlpha(pulse);
+    } else {
+      this.relicHaloGraphics.setVisible(false);
+    }
+
     // Floating name + realm + crisp rounded capsule HP & Energy Shield bar above 2.5D hero head
     const barW = this.isBoss ? 72 : 54;
     const barH = this.isBoss ? 8 : 6.5;
@@ -875,7 +968,13 @@ export class CultivatorEntity implements CombatantView {
     const shieldRatio = this.shieldHp > 0 ? Math.max(0, Math.min(1, this.shieldHp / Math.max(1, this.maxHp))) : 0;
     const headOffset = (this.isBoss ? 62 : 52) * (isDemonMode ? 1.15 : 1);
     this.labelText.setPosition(this.x, this.y - headOffset);
-    this.labelText.setText(this.name);
+    this.labelText.setText(
+      this.hasRelic
+        ? `★神器·${this.name}`
+        : this.bossVulnerableTimer > 0
+          ? `${this.name} [破绽]`
+          : this.name
+    );
 
     if (this.isLeader) {
       const floatY = Math.sin(this.walkPhase * 0.35) * 2.5;
@@ -992,6 +1091,8 @@ export class CultivatorEntity implements CombatantView {
     this.vortexSprite.destroy();
     this.shieldGraphics.destroy();
     this.chillRingGraphics.destroy();
+    this.frostDomainGraphics.destroy();
+    this.relicHaloGraphics.destroy();
     this.labelText.destroy();
     this.hpBarGfx.destroy();
     this.crownSprite.destroy();

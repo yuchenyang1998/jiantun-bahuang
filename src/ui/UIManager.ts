@@ -1162,7 +1162,13 @@ export class UIManager {
                 <div class="pause-kit-line"><span>阵型</span><strong>收剑/放剑</strong>：收剑减伤 24% 转速+35%；放剑广域扫荡</div>
                 ${
                   syns.length > 0
-                    ? `<div class="pause-kit-syns">已激活羁绊：${syns.map((x) => `<strong style="color:${x.color};">${x.name}(${x.desc})</strong>`).join('、')}</div>`
+                    ? `<div class="pause-kit-syns">已激活羁绊：${syns
+                        .map((x) =>
+                          x.awakened
+                            ? `<strong style="color:${x.color};">✨${x.awakenedName}(${x.awakenedDesc})</strong>`
+                            : `<strong style="color:${x.color};">${x.name}(${x.desc})</strong>`
+                        )
+                        .join('、')}</div>`
                     : ''
                 }
               </div>
@@ -1695,13 +1701,16 @@ export class UIManager {
 
     if (r.statusChips) {
       const chipSig =
-        snap.activeSynergies.map((s) => s.id).join(',') +
+        snap.activeSynergies.map((s) => `${s.id}:${s.awakened ? 2 : 1}`).join(',') +
         '|' +
         snap.activeBuffs.map((b) => b.label).join(',');
       if (chipSig !== this.lastChipSignature) {
         this.lastChipSignature = chipSig;
         const synHtml = snap.activeSynergies
           .map((s) => {
+            if (s.awakened) {
+              return `<span class="hud-mini-chip awakened" style="color:${s.color};">✨${s.awakenedName}</span>`;
+            }
             const shortEff = s.desc.split('·')[0].trim();
             return `<span class="hud-mini-chip" style="color:${s.color};">${s.name}·${shortEff}</span>`;
           })
@@ -1922,12 +1931,28 @@ export class UIManager {
       ctx.fill();
     }
 
-    // Landmarks: Spirit Chest (golden diamond) & Sword Tomb (cyan double ring)
+    // Landmarks: Eight-Wastelands Relic (blazing gold-red star), Spirit Chest (golden diamond) & Sword Tomb (cyan ring)
     for (let i = 0; i < mm.landmarks.length; i++) {
       const lm = mm.landmarks[i];
       const lx = cx + lm.x * scale;
       const ly = cy + lm.y * scale;
-      if (lm.kind === 'chest') {
+      if (lm.kind === 'relic') {
+        ctx.fillStyle = 'rgba(255, 224, 92, 0.36)';
+        ctx.beginPath();
+        ctx.arc(lx, ly, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe86b';
+        ctx.strokeStyle = '#c81d25';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly - 6.5);
+        ctx.lineTo(lx + 6.5, ly);
+        ctx.lineTo(lx, ly + 6.5);
+        ctx.lineTo(lx - 6.5, ly);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (lm.kind === 'chest') {
         ctx.fillStyle = '#ffd84d';
         ctx.strokeStyle = '#6e3a00';
         ctx.lineWidth = 1.5;
@@ -1950,6 +1975,17 @@ export class UIManager {
         ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Active Relic Holder full-map manhunt beacon!
+    if (mm.relicHolder) {
+      const rx = cx + mm.relicHolder.x * scale;
+      const ry = cy + mm.relicHolder.y * scale;
+      ctx.strokeStyle = '#ffe86b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 8.2, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Enemies color-coded by relative threat

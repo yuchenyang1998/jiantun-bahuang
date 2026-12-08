@@ -191,18 +191,24 @@ describe('Cloud Save Validation & Security', () => {
     expect(timingSafeEqual('abc', 'abcd')).toBe(false);
   });
 
-  it('activates elemental sword array synergies based on logical blade stacks', () => {
+  it('activates elemental sword array synergies and Tier 2 awakenings based on logical blade stacks', () => {
     const blades = [
       { element: 'thunder' as const, stack: 3 },
-      { element: 'thunder' as const, stack: 3 },
-      { element: 'vampire' as const, stack: 5 },
+      { element: 'thunder' as const, stack: 2 },
+      { element: 'vampire' as const, stack: 7 },
       { element: 'fire' as const, stack: 4 },
     ];
     const active = computeActiveSynergies(blades);
     expect(active.map((s) => s.id)).toEqual(['thunder_array', 'vampire_array']);
+    expect(active[0].tier).toBe(1);
+    expect(active[0].awakened).toBe(false);
+    expect(active[1].tier).toBe(2);
+    expect(active[1].awakened).toBe(true);
     const agg = sumSynergyEffects(active);
-    expect(agg.orbitSpeedBonus).toBeCloseTo(0.12);
-    expect(agg.killHealPct).toBeCloseTo(0.12);
+    expect(agg.orbitSpeedBonus).toBeCloseTo(0.14);
+    expect(agg.killHealPct).toBeCloseTo(0.21);
+    expect(agg.overhealShield).toBe(true);
+    expect(agg.heavyAegis).toBe(false);
   });
 
   it('defines progressive difficulty scaling and distinct character signatures', () => {
@@ -299,5 +305,24 @@ describe('Cloud Save Validation & Security', () => {
     const maxTier = (c: (typeof CHARACTERS)[number]) => Math.max(...c.startingSwords.map((s) => s.quality));
     expect(maxTier(sorted[sorted.length - 1])).toBeGreaterThan(maxTier(sorted[0]));
     expect(sorted[sorted.length - 1].burstAtkBonus).toBeGreaterThan(sorted[0].burstAtkBonus);
+  });
+
+  it('activates Heavy Aegis Tier 2 awakening and amplifies vulnerable Boss damage via burstDefFactor', () => {
+    const heavyBlades = [{ element: 'heavy' as const, stack: 7 }];
+    const active = computeActiveSynergies(heavyBlades);
+    expect(active.length).toBe(1);
+    expect(active[0].awakenedName).toBe('不动明王阵');
+    expect(sumSynergyEffects(active).heavyAegis).toBe(true);
+
+    const attacker = makeCombatant('atk_vuln', 0, 0);
+    const normalBoss = makeCombatant('boss_norm', 48, 0, { hp: 300, maxHp: 300, burstDefFactor: 1.0 });
+    const vulnBoss = makeCombatant('boss_vuln', 48, 0, { hp: 300, maxHp: 300, burstDefFactor: 1.35 });
+    attacker.formation.addSword(3, 'standard', defaultMods);
+    attacker.formation.swords[0].angle = 0;
+    attacker.formation.swords[0].radius = 48;
+    resolvePairCombat(attacker, normalBoss, { fx: [], kills: [] });
+    attacker.formation.swords[0].clashCooldown = 0;
+    resolvePairCombat(attacker, vulnBoss, { fx: [], kills: [] });
+    expect(300 - vulnBoss.hp).toBeGreaterThan(300 - normalBoss.hp);
   });
 });

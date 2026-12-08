@@ -12,6 +12,7 @@ export interface GroundLootView {
 export interface WorldLandmarkView {
   x: number;
   y: number;
+  kind?: 'chest' | 'tomb' | 'relic';
   active: boolean;
 }
 
@@ -21,6 +22,7 @@ export interface AIWorldContext {
   landmarks: WorldLandmarkView[];
   springs: Array<{ x: number; y: number }>;
   plazaActive: boolean;
+  relicHolder?: CultivatorEntity | null;
   safeZoneX: number;
   safeZoneY: number;
   safeZoneRadius: number;
@@ -171,17 +173,18 @@ export class AIController {
         }
       }
 
-      // 5. Landmark / Chest / Active Central Plaza contesting
+      // 5. Landmark / Chest / Relic / Active Central Plaza contesting
       let targetLandmark: WorldLandmarkView | null = null;
       let landmarkDist = 780;
-      if (ai.personality === 'treasure' || ai.personality === 'balanced' || mySwords >= 8) {
-        for (const lm of ctx.landmarks) {
-          if (!lm.active) continue;
-          const d = Math.hypot(lm.x - ai.x, lm.y - ai.y);
-          if (d < landmarkDist) {
-            landmarkDist = d;
-            targetLandmark = lm;
-          }
+      for (const lm of ctx.landmarks) {
+        if (!lm.active) continue;
+        const d = Math.hypot(lm.x - ai.x, lm.y - ai.y);
+        const maxRange = lm.kind === 'relic' ? 1350 : 780;
+        const willing = lm.kind === 'relic' || ai.personality === 'treasure' || ai.personality === 'balanced' || mySwords >= 8;
+        if (willing && d < maxRange && (lm.kind === 'relic' || d < landmarkDist)) {
+          landmarkDist = d;
+          targetLandmark = lm;
+          if (lm.kind === 'relic') break;
         }
       }
       if (!targetLandmark && ctx.plazaActive && myHpRatio > 0.5 && mySwords >= 6) {
@@ -190,6 +193,13 @@ export class AIController {
           targetLandmark = { x: 0, y: 0, active: true };
         }
       }
+
+      // 5.5 Map-wide Relic Manhunt: healthy AI converges on whoever holds 八荒神剑!
+      const relicTarget =
+        ctx.relicHolder && ctx.relicHolder.alive && ctx.relicHolder.id !== ai.id && myHpRatio > 0.45 && mySwords >= 5
+          ? ctx.relicHolder
+          : null;
+      const relicTargetDist = relicTarget ? Math.hypot(relicTarget.x - ai.x, relicTarget.y - ai.y) : Infinity;
 
       // Combine personality priorities
       const wantsHunt =
@@ -207,6 +217,21 @@ export class AIController {
         const sd = Math.max(1, Math.hypot(sx, sy));
         steerX += (sx / sd) * 2.2;
         steerY += (sy / sd) * 2.2;
+      } else if (targetLandmark && targetLandmark.kind === 'relic') {
+        const rx = targetLandmark.x - ai.x;
+        const ry = targetLandmark.y - ai.y;
+        const rd = Math.max(1, Math.hypot(rx, ry));
+        steerX += (rx / rd) * 2.4;
+        steerY += (ry / rd) * 2.4;
+      } else if (relicTarget && relicTargetDist < 1200) {
+        const px = relicTarget.x - ai.x;
+        const py = relicTarget.y - ai.y;
+        const pd = Math.max(1, relicTargetDist);
+        steerX += (px / pd) * 2.2 + (-py / pd) * 0.35;
+        steerY += (py / pd) * 2.2 + (px / pd) * 0.35;
+        if (pd < 250 && pd > 120 && ai.dashCd <= 0 && Math.random() < 0.3) {
+          ai.triggerDash(px, py);
+        }
       } else if (wantsHunt && bestPrey) {
         const px = bestPrey.x - ai.x;
         const py = bestPrey.y - ai.y;
