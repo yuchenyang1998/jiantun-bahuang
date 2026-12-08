@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
+import { BEAST_LIST, BEASTS } from '../config/beasts';
 import { CHARACTERS } from '../config/characters';
 import { QUALITIES } from '../config/qualities';
 import { SWORD_TYPE_LIST } from '../config/swordTypes';
-import type { QualityTier, SwordElement } from '../types';
+import type { BeastId, QualityTier, SwordElement } from '../types';
 
 export function getSwordTextureKey(quality: QualityTier, element: SwordElement): string {
   return `sword_q${quality}_${element}`;
@@ -10,6 +11,10 @@ export function getSwordTextureKey(quality: QualityTier, element: SwordElement):
 
 export function getCultivatorTextureKey(id: string): string {
   return `cultivator_${id}`;
+}
+
+export function getBeastTextureKey(id: BeastId): string {
+  return `beast_${id}`;
 }
 
 const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
@@ -20,7 +25,23 @@ const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
 };
 
 const portraitUrlCache = new Map<string, string>();
+const beastPortraitCache = new Map<string, string>();
 const PAINTED_HERO_SPRITE_IDS = new Set(['lin_qingxuan', 'su_hanyue', 'lei_zhenzi', 'chi_yuan']);
+
+export function getBeastPortraitUrl(beastId: BeastId): string {
+  const cached = beastPortraitCache.get(beastId);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return '';
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  TextureBakery.drawBeastArt(ctx, 128, 128, beastId, false);
+  const url = canvas.toDataURL('image/png');
+  beastPortraitCache.set(beastId, url);
+  return url;
+}
 
 export function getCharacterPortraitUrl(characterId: string): string {
   if (PAINTED_HERO_SPRITE_IDS.has(characterId)) {
@@ -60,6 +81,7 @@ export class TextureBakery {
     this.bakeCultivators(scene);
     this.bakeFormationRings(scene);
     this.bakeLandmarks(scene);
+    this.bakeMashupAssets(scene);
     this.bakeParticles(scene);
   }
 
@@ -2389,6 +2411,406 @@ export class TextureBakery {
       ctx.beginPath();
       ctx.arc(cx, baseY - 6, 3.2, 0, Math.PI * 2);
       ctx.fill();
+    });
+  }
+
+  /**
+   * 2.5D Guoman Chibi Spirit Beast Renderer (玄冰灵狐 / 九霄青鸾 / 赤焰麒麟 / 吞金灵龟 / 幽冥妖蝠)
+   */
+  public static drawBeastArt(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    id: BeastId,
+    includeShadow = true
+  ): void {
+    const cx = w / 2;
+    const cy = h / 2 + 4;
+    const cfg = BEASTS[id];
+    ctx.save();
+
+    // Soft spiritual aura behind beast
+    const aura = ctx.createRadialGradient(cx, cy - 2, 6, cx, cy - 2, w * 0.46);
+    aura.addColorStop(0, cfg.colorHex + '77');
+    aura.addColorStop(0.65, cfg.colorHex + '22');
+    aura.addColorStop(1, cfg.colorHex + '00');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, w * 0.46, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (includeShadow) {
+      ctx.fillStyle = 'rgba(14, 40, 24, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(cx, h - 18, 28, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const drawCuteEyes = (ey: number, spread: number, iris: string) => {
+      for (const side of [-1, 1]) {
+        const ex = cx + side * spread;
+        ctx.fillStyle = '#18141a';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 5.2, 6.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = iris;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey + 1.2, 3.5, 4.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - 1.5, ey - 1.8, 2.0, 0, Math.PI * 2);
+        ctx.arc(ex + 1.4, ey + 2.2, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    if (id === 'frost_fox') {
+      // Twin fluffy arctic tails behind body
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#c8f8ff';
+        ctx.strokeStyle = '#1b3854';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 10, cy + 16);
+        ctx.quadraticCurveTo(cx + s * 46, cy + 10, cx + s * 40, cy - 16);
+        ctx.quadraticCurveTo(cx + s * 22, cy - 6, cx + s * 12, cy + 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Chibi fox body & head
+      const bg = ctx.createRadialGradient(cx - 6, cy - 12, 4, cx, cy, 34);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.65, '#c4f4ff');
+      bg.addColorStop(1, '#5ec8f2');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#182f4a';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 10, 22, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Pointed fox ears
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#a8ecff';
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 8, cy - 20);
+        ctx.lineTo(cx + s * 28, cy - 42);
+        ctx.lineTo(cx + s * 26, cy - 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ff9ec8';
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 13, cy - 20);
+        ctx.lineTo(cx + s * 24, cy - 34);
+        ctx.lineTo(cx + s * 22, cy - 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Sculpted fox head
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 8, 25, 21, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Ice diamond forehead crest
+      ctx.fillStyle = '#38e8ff';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 24);
+      ctx.lineTo(cx + 5, cy - 17);
+      ctx.lineTo(cx, cy - 10);
+      ctx.lineTo(cx - 5, cy - 17);
+      ctx.closePath();
+      ctx.fill();
+      drawCuteEyes(cy - 6, 10, '#2ec8ff');
+    } else if (id === 'thunder_bird') {
+      // Spread violet-cyan phoenix wings
+      for (const s of [-1, 1]) {
+        const wg = ctx.createLinearGradient(cx, cy - 12, cx + s * 48, cy + 8);
+        wg.addColorStop(0, '#7c5cff');
+        wg.addColorStop(0.6, '#5cd8ff');
+        wg.addColorStop(1, '#fff29c');
+        ctx.fillStyle = wg;
+        ctx.strokeStyle = '#1f1540';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 12, cy - 2);
+        ctx.quadraticCurveTo(cx + s * 48, cy - 28, cx + s * 46, cy + 4);
+        ctx.quadraticCurveTo(cx + s * 32, cy + 18, cx + s * 14, cy + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Plump glowing thunder bird body
+      const bg = ctx.createRadialGradient(cx - 5, cy - 10, 4, cx, cy, 30);
+      bg.addColorStop(0, '#f2e8ff');
+      bg.addColorStop(0.55, '#9d76ff');
+      bg.addColorStop(1, '#4b2ca8');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#1b1238';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 24, 23, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Golden lightning head crest
+      ctx.fillStyle = '#ffe054';
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 20);
+      ctx.lineTo(cx - 12, cy - 38);
+      ctx.lineTo(cx - 1, cy - 28);
+      ctx.lineTo(cx + 4, cy - 42);
+      ctx.lineTo(cx + 10, cy - 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(cy - 3, 9.5, '#6cf2ff');
+      // Cute golden beak
+      ctx.fillStyle = '#ffbe33';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy + 4);
+      ctx.lineTo(cx + 5, cy + 4);
+      ctx.lineTo(cx, cy + 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'flame_qilin') {
+      // Blazing mane halo behind head
+      ctx.fillStyle = '#ff9824';
+      ctx.strokeStyle = '#4a1208';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * 24, cy - 4 + Math.sin(a) * 22, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Qilin body + head
+      const bg = ctx.createRadialGradient(cx - 6, cy - 10, 4, cx, cy, 32);
+      bg.addColorStop(0, '#ffd478');
+      bg.addColorStop(0.55, '#ff5c2e');
+      bg.addColorStop(1, '#a81818');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#380e0a';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 12, 22, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 6, 24, 21, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Golden dragon-qilin horns
+      ctx.fillStyle = '#ffe066';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 8, cy - 24);
+        ctx.quadraticCurveTo(cx + s * 20, cy - 40, cx + s * 16, cy - 44);
+        ctx.quadraticCurveTo(cx + s * 8, cy - 34, cx + s * 14, cy - 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawCuteEyes(cy - 5, 9.5, '#ffe047');
+    } else if (id === 'jade_turtle') {
+      // Cute jade flippers
+      ctx.fillStyle = '#6cf0b4';
+      ctx.strokeStyle = '#14402d';
+      ctx.lineWidth = 3;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + s * 26, cy + 14, 11, 7, s * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Domed emerald-gold treasure shell
+      const sg = ctx.createRadialGradient(cx - 8, cy - 10, 4, cx, cy, 34);
+      sg.addColorStop(0, '#96ffd0');
+      sg.addColorStop(0.55, '#2ab87c');
+      sg.addColorStop(1, '#115e42');
+      ctx.fillStyle = sg;
+      ctx.strokeStyle = '#103624';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 30, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Golden hexagonal coin-rune shell trim
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 20, 15, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Cute head peeking out front-bottom + golden ingot crown on top!
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = '#5c3608';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(cx - 12, cy - 28, 24, 12, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#8ef7c8';
+      ctx.strokeStyle = '#103624';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 16, 17, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(cy + 14, 7.5, '#ffbe33');
+    } else {
+      // blood_bat (幽冥妖蝠) — wide crimson-violet bat wings + cute fangs!
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#6b1840';
+        ctx.strokeStyle = '#1e0814';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 10, cy - 4);
+        ctx.quadraticCurveTo(cx + s * 46, cy - 30, cx + s * 48, cy + 6);
+        ctx.quadraticCurveTo(cx + s * 36, cy + 2, cx + s * 30, cy + 14);
+        ctx.quadraticCurveTo(cx + s * 20, cy + 4, cx + s * 12, cy + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      const bg = ctx.createRadialGradient(cx - 4, cy - 8, 4, cx, cy, 28);
+      bg.addColorStop(0, '#ff85b3');
+      bg.addColorStop(0.55, '#b81d58');
+      bg.addColorStop(1, '#3b0a24');
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = '#1c0612';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 22, 21, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Pointy bat ears
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#8c1444';
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 6, cy - 16);
+        ctx.lineTo(cx + s * 22, cy - 38);
+        ctx.lineTo(cx + s * 20, cy - 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawCuteEyes(cy - 2, 9, '#ff3b6b');
+      // Tiny cute white fangs
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy + 8);
+      ctx.lineTo(cx - 3.5, cy + 14);
+      ctx.lineTo(cx - 1, cy + 8);
+      ctx.moveTo(cx + 1, cy + 8);
+      ctx.lineTo(cx + 3.5, cy + 14);
+      ctx.lineTo(cx + 6, cy + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private static bakeMashupAssets(scene: Phaser.Scene): void {
+    // 1. All 5 Spirit Beasts (128x128 HiDPI)
+    for (const b of BEAST_LIST) {
+      this.createCanvas(scene, getBeastTextureKey(b.id), 128, 128, (ctx, w, h) => {
+        this.drawBeastArt(ctx, w, h, b.id, true);
+      });
+    }
+
+    // 2. Capture Spirit Gourd (缚灵葫芦 — Xianxia Pal Sphere!)
+    this.createCanvas(scene, 'prop_gourd', 64, 64, (ctx, w, h) => {
+      const cx = w / 2;
+      const cy = h / 2 + 2;
+      const g = ctx.createRadialGradient(cx - 4, cy + 4, 2, cx, cy + 6, 18);
+      g.addColorStop(0, '#fff4b0');
+      g.addColorStop(0.55, '#f2b035');
+      g.addColorStop(1, '#9e520a');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = '#2e1604';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 10, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 8, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Red silk waist ribbon & glowing capture seal
+      ctx.strokeStyle = '#e02838';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 1);
+      ctx.lineTo(cx + 9, cy - 1);
+      ctx.stroke();
+      ctx.fillStyle = '#64f7e8';
+      ctx.beginPath();
+      ctx.arc(cx, cy + 10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 3. Wandering Immortal Merchant Lantern Stall (云游仙商)
+    this.createCanvas(scene, 'prop_merchant', 148, 148, (ctx, w, h) => {
+      const cx = w / 2;
+      const cy = h / 2 + 10;
+      const glow = ctx.createRadialGradient(cx, cy - 10, 8, cx, cy - 10, 68);
+      glow.addColorStop(0, 'rgba(255, 224, 118, 0.78)');
+      glow.addColorStop(0.6, 'rgba(255, 160, 56, 0.24)');
+      glow.addColorStop(1, 'rgba(255, 160, 56, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 10, 68, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(20, 46, 26, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 28, 44, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wooden counter
+      ctx.fillStyle = '#7c4724';
+      ctx.strokeStyle = '#29150a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(cx - 34, cy - 2, 68, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Crimson-gold scalloped awning roof
+      ctx.fillStyle = '#c92a2e';
+      ctx.beginPath();
+      ctx.moveTo(cx - 44, cy - 20);
+      ctx.lineTo(cx, cy - 48);
+      ctx.lineTo(cx + 44, cy - 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      // Glowing lanterns on sides
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#ffcf4d';
+        ctx.strokeStyle = '#5c2008';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx + s * 36, cy - 10, 7, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#fff5cc';
+      ctx.font = 'bold 22px "Songti SC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('商', cx, cy + 12);
     });
   }
 }

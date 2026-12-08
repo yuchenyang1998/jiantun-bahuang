@@ -6,6 +6,66 @@ export type GameModeId = 'survival' | 'endless';
 export type DifficultyId = 'casual' | 'normal' | 'master';
 export type CharacterSignatureId = 'lotus_heal' | 'frost_nova' | 'thunder_blink' | 'crimson_frenzy';
 
+export type BeastId = 'frost_fox' | 'thunder_bird' | 'flame_qilin' | 'jade_turtle' | 'blood_bat';
+export type WorkStationId = 'mine' | 'furnace' | 'forge';
+export type RelicId =
+  | 'phoenix_doll'
+  | 'copy_gourd'
+  | 'thorn_shell'
+  | 'dash_thunder'
+  | 'kill_giant'
+  | 'dual_element'
+  | 'beast_bell'
+  | 'greed_seal';
+
+export interface BeastConfig {
+  id: BeastId;
+  name: string;
+  title: string;
+  colorHex: string;
+  colorInt: number;
+  accentHex: string;
+  skillName: string;
+  skillDesc: string;
+  skillCooldown: number;
+  workBonusLabel: string;
+  stonesPerHour: number;
+  battleStatBonus: {
+    speedPct?: number;
+    orbitSpeedPct?: number;
+    atkPct?: number;
+    maxHpFlat?: number;
+    bonusStartSword?: boolean;
+  };
+}
+
+export interface OwnedBeast {
+  id: BeastId;
+  count: number;
+  stars: number;
+  shiny: boolean;
+}
+
+export interface RelicConfig {
+  id: RelicId;
+  name: string;
+  rarity: 'rare' | 'epic' | 'legendary';
+  color: string;
+  desc: string;
+  costSouls: number;
+}
+
+export interface MerchantOffer {
+  offerId: string;
+  kind: 'relic' | 'sword_pack' | 'divine_sword';
+  relicId?: RelicId;
+  title: string;
+  desc: string;
+  color: string;
+  costType: 'souls' | 'hp_pct';
+  costValue: number;
+}
+
 export interface DifficultyConfig {
   id: DifficultyId;
   name: string;
@@ -233,6 +293,10 @@ export interface SaveData {
   highestRealmIndex: number;
   settings: PlayerSettings;
   cloud: CloudMeta;
+  beasts: Partial<Record<BeastId, OwnedBeast>>;
+  deployedBeastId: BeastId | null;
+  workStations: Record<WorkStationId, BeastId | null>;
+  lastBeastHarvestAt: number;
 }
 
 export interface MinimapSnapshot {
@@ -253,13 +317,19 @@ export interface MinimapSnapshot {
   landmarks: Array<{
     x: number;
     y: number;
-    kind: 'chest' | 'tomb' | 'relic';
+    kind: 'chest' | 'tomb' | 'relic' | 'merchant';
   }>;
   relicHolder?: {
     x: number;
     y: number;
     isPlayer: boolean;
   } | null;
+  wildBeasts?: Array<{
+    x: number;
+    y: number;
+    color: string;
+    shiny: boolean;
+  }>;
   rareSwords: Array<{
     x: number;
     y: number;
@@ -338,6 +408,9 @@ export interface HudSnapshot {
     awakened: boolean;
   }>;
   activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza' | 'burst' | 'shield' | 'frenzy' | 'relic'; label: string; color: string }>;
+  soulCoins: number;
+  ownedRelics: Array<{ id: RelicId; name: string; color: string; desc: string }>;
+  squadBeasts: Array<{ id: BeastId; name: string; color: string; shiny: boolean }>;
   minimap: MinimapSnapshot;
 }
 
@@ -359,4 +432,5 @@ export interface MatchSummary {
   characterName: string;
   killerName?: string;
   isNewRecord?: boolean;
+  capturedBeasts?: Array<{ id: BeastId; name: string; shiny: boolean }>;
 }

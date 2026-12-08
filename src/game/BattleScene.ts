@@ -1,16 +1,28 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
+import { BEAST_LIST, BEASTS, computeWorkforceBattleBonuses } from '../config/beasts';
 import { getCharacterById } from '../config/characters';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
+import { RELICS, rollMerchantOffers } from '../config/relics';
 import { SYNERGIES, type ActiveSynergy } from '../config/synergies';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
-import { getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
+import { getBeastTextureKey, getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
 import { cloudSaveService } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
-import type { DifficultyId, GameModeId, HudSnapshot, MatchSummary, QualityTier, SwordElement } from '../types';
+import type {
+  BeastId,
+  DifficultyId,
+  GameModeId,
+  HudSnapshot,
+  MatchSummary,
+  MerchantOffer,
+  QualityTier,
+  RelicId,
+  SwordElement,
+} from '../types';
 import { AIController, type GroundLootView } from './AIController';
 import { resolvePairCombat, type CombatStepResult } from './CombatResolver';
 import { CultivatorEntity } from './CultivatorEntity';
@@ -36,7 +48,7 @@ interface GroundSword extends GroundLootView {
 
 interface WorldLandmark {
   id: number;
-  kind: 'tomb' | 'chest' | 'relic';
+  kind: 'tomb' | 'chest' | 'relic' | 'merchant';
   x: number;
   y: number;
   active: boolean;
@@ -45,6 +57,36 @@ interface WorldLandmark {
   ttl: number;
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
+}
+
+interface WildBeastEntity {
+  id: number;
+  beastId: BeastId;
+  shiny: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  wanderTimer: number;
+  capturing: boolean;
+  sprite: Phaser.GameObjects.Image;
+  hpGfx: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  shinyRing?: Phaser.GameObjects.Arc;
+}
+
+interface CompanionBeast {
+  beastId: BeastId;
+  shiny: boolean;
+  stars: number;
+  x: number;
+  y: number;
+  cd: number;
+  orbitOff: number;
+  sprite: Phaser.GameObjects.Image;
+  shinyRing?: Phaser.GameObjects.Arc;
 }
 
 interface FireZone {
@@ -161,6 +203,21 @@ export class BattleScene extends Phaser.Scene {
   private relicSpawnedThisMatch = false;
   private relicBonusStones = 0;
   private finalShowdownActive = false;
+
+  // Palworld-style Spirit Beasts & Roguelike Merchant/Relics state
+  private wildBeasts: WildBeastEntity[] = [];
+  private squadBeasts: CompanionBeast[] = [];
+  private capturedThisMatch: Array<{ id: BeastId; name: string; shiny: boolean }> = [];
+  private wildBeastSpawnTimer = 4;
+  private nextWildBeastId = 1;
+
+  private soulCoins = 0;
+  private ownedRelics: RelicId[] = [];
+  private phoenixUsed = false;
+  private waitingForMerchant = false;
+  private currentMerchantOffers: MerchantOffer[] = [];
+  private pendingMerchantBreakthrough: number | null = null;
+  private merchantSpawnTimer = 24;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
   private lastBreakthroughIds: string[] = [];
@@ -371,6 +428,8 @@ export class BattleScene extends Phaser.Scene {
       gameBridge.on('startMatch', (payload) => this.startMatch(payload)),
       gameBridge.on('selectTalent', (id) => this.handleTalentPicked(id)),
       gameBridge.on('rerollBreakthrough', () => this.handleRerollBreakthrough()),
+      gameBridge.on('merchantBuy', (offerId) => this.handleMerchantBuy(offerId)),
+      gameBridge.on('merchantClose', () => this.handleMerchantClose()),
       gameBridge.on('setPaused', (p) => this.setMatchPaused(p)),
       gameBridge.on('quitMatch', () => this.stopMatchToMenu()),
       gameBridge.on('previewCharacter', (charId) => {
@@ -432,6 +491,18 @@ export class BattleScene extends Phaser.Scene {
     this.bossTelegraphs = [];
     this.bossSkillCooldowns.clear();
     this.bossSkillToggle.clear();
+    for (const wb of this.wildBeasts) {
+      wb.sprite.destroy();
+      wb.hpGfx.destroy();
+      wb.label.destroy();
+      wb.shinyRing?.destroy();
+    }
+    this.wildBeasts = [];
+    for (const cb of this.squadBeasts) {
+      cb.sprite.destroy();
+      cb.shinyRing?.destroy();
+    }
+    this.squadBeasts = [];
     this.edgeIndicators.clear();
     for (const slot of this.indicatorLabels) {
       slot.mainText.setVisible(false);
@@ -798,6 +869,15 @@ export class BattleScene extends Phaser.Scene {
     this.relicSpawnedThisMatch = false;
     this.relicBonusStones = 0;
     this.finalShowdownActive = false;
+    this.capturedThisMatch = [];
+    this.wildBeastSpawnTimer = 5;
+    this.soulCoins = 0;
+    this.ownedRelics = [];
+    this.phoenixUsed = false;
+    this.waitingForMerchant = false;
+    this.currentMerchantOffers = [];
+    this.pendingMerchantBreakthrough = null;
+    this.merchantSpawnTimer = 22;
     this.breakthroughRerollsLeft = 0;
     this.lastBreakthroughIds = [];
     this.plazaLabel.setVisible(false);
@@ -812,6 +892,7 @@ export class BattleScene extends Phaser.Scene {
 
     const charCfg = getCharacterById(payload.characterId);
     const meta = save.metaUpgrades;
+    const workBonuses = computeWorkforceBattleBonuses(save.beasts, save.workStations);
 
     // Spawn player near a comfortable mid-ring spot
     const pAngle = Math.random() * Math.PI * 2;
@@ -831,7 +912,27 @@ export class BattleScene extends Phaser.Scene {
       },
       maxVisualSwords: this.perfMonitor.getMaxVisualSwords(true),
     });
+    // Apply Cave Abode Spirit Beast Workforce passive buffs!
+    if (workBonuses.maxHpFlat > 0) {
+      this.player.maxHp += workBonuses.maxHpFlat;
+      this.player.hp = this.player.maxHp;
+    }
+    if (workBonuses.speedPct > 0) this.player.moveSpeedMult += workBonuses.speedPct;
+    if (workBonuses.orbitSpeedPct > 0) this.player.orbitSpeedMult += workBonuses.orbitSpeedPct;
+    if (workBonuses.atkPct > 0) {
+      this.player.atkMult += workBonuses.atkPct;
+      this.player.formation.refreshStats(this.player.getStatModifiers());
+    }
+    for (let b = 0; b < workBonuses.bonusStartSwords; b++) {
+      this.player.addSword(2, rollSwordElement(0.75), 1);
+    }
     this.cultivators.push(this.player);
+
+    // Spawn player's Deployed Companion Spirit Beast from Cave Abode!
+    if (save.deployedBeastId && save.beasts[save.deployedBeastId]) {
+      const owned = save.beasts[save.deployedBeastId]!;
+      this.addCompanionBeast(owned.id, owned.shiny, owned.stars);
+    }
 
     // Record starting sword discoveries
     for (const s of this.player.formation.swords) {
@@ -844,6 +945,11 @@ export class BattleScene extends Phaser.Scene {
     for (let i = 0; i < modeCfg.aiCount; i++) {
       const name = shuffledNames[i % shuffledNames.length];
       this.spawnAICultivator(name, 0, false);
+    }
+
+    // Spawn 3 Wild Spirit Beasts roaming the biomes (Palworld capture loop!)
+    for (let wb = 0; wb < 3; wb++) {
+      this.spawnWildBeast();
     }
 
     // Abundant field of wild floating swords for instant pickup gratification
@@ -972,7 +1078,7 @@ export class BattleScene extends Phaser.Scene {
 
   private setMatchPaused(paused: boolean): void {
     if (!this.matchRunning) return;
-    if (this.waitingForTalent && !paused) return;
+    if ((this.waitingForTalent || this.waitingForMerchant) && !paused) return;
     this.matchPaused = paused;
     gameBridge.emit('pausedChanged', paused);
   }
@@ -981,6 +1087,9 @@ export class BattleScene extends Phaser.Scene {
     this.matchRunning = false;
     this.matchPaused = false;
     this.waitingForTalent = false;
+    this.waitingForMerchant = false;
+    this.currentMerchantOffers = [];
+    this.pendingMerchantBreakthrough = null;
     this.plazaActive = false;
     this.swordRainTimer = 0;
     this.finalShowdownActive = false;
@@ -1045,9 +1154,11 @@ export class BattleScene extends Phaser.Scene {
       soundEngine.vibrate(15);
       this.spawnShockwave(this.player.x, this.player.y, ch?.primaryInt ?? 0x62e8dc, 1.3);
 
-      // Lei Zhenzi signature: 雷闪天罚 — strike up to 3 nearby enemies with chain lightning on dash!
-      if (ch?.signatureId === 'thunder_blink') {
+      // Lei Zhenzi signature OR 九霄引雷诏 relic: strike nearby enemies with lightning on dash!
+      if (ch?.signatureId === 'thunder_blink' || this.hasRelic('dash_thunder')) {
         const showDmg = saveManager.get().settings.showDamageNumbers;
+        const maxTargets =
+          (ch?.signatureId === 'thunder_blink' ? 3 : 0) + (this.hasRelic('dash_thunder') ? 2 : 0);
         const targets = this.cultivators
           .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 360)
           .sort(
@@ -1055,7 +1166,7 @@ export class BattleScene extends Phaser.Scene {
               Math.hypot(a.x - this.player!.x, a.y - this.player!.y) -
               Math.hypot(b.x - this.player!.x, b.y - this.player!.y)
           )
-          .slice(0, 3);
+          .slice(0, maxTargets);
         const baseDmg = 28 + this.player.realmIndex * 10;
         for (const t of targets) {
           if (!this.matchRunning || !t.alive) break;
@@ -1356,7 +1467,6 @@ export class BattleScene extends Phaser.Scene {
     // 1. Update safe zone (Survival mode) or endless waves (Endless mode)
     if (this.mode === 'survival') {
       this.updateSafeZone(dt);
-      // Mid-match Survival Boss Raid at ~55s if >= 4 alive so Survival players also fight the Boss!
       if (!this.survivalBossSpawned && this.elapsedSec >= 55) {
         const aliveNow = this.cultivators.filter((c) => c.alive).length;
         if (aliveNow >= 4) {
@@ -1371,7 +1481,7 @@ export class BattleScene extends Phaser.Scene {
       this.updateEndlessSpawns(dt);
     }
 
-    // 2. Random world events (Spirit Chest, Sword Tomb, Sword Rain, Eight-Wastelands Relic)
+    // 2. Random world events (Spirit Chest, Sword Tomb, Sword Rain, Eight-Wastelands Relic, Wandering Merchant)
     this.updateWorldEvents(dt);
 
     // 3. Rebuild loot spatial grid
@@ -1461,6 +1571,8 @@ export class BattleScene extends Phaser.Scene {
     this.updateBossSkills(dt);
     this.updateBossTelegraphs(dt);
     this.updateRelicState(dt);
+    this.updateWildBeasts(dt);
+    this.updateSquadBeasts(dt);
     this.updateSwordRain(dt);
 
     // 8. Respawn ambient wild swords steadily
@@ -1524,9 +1636,20 @@ export class BattleScene extends Phaser.Scene {
         if (Math.random() <= pScale) {
           this.spawnSparkBurst(ev.x, ev.y, 0x62f4ff, Math.max(3, Math.round(5 * pScale)));
         }
+        if (ev.involvesPlayer && this.hasRelic('dual_element')) {
+          this.spawnSparkBurst(ev.x, ev.y, 0xff6b2b, 3);
+        }
       } else if (ev.type === 'fireHit') {
         if (Math.random() <= pScale) {
           this.spawnSparkBurst(ev.x, ev.y, 0xff6b2b, Math.max(3, Math.round(5 * pScale)));
+        }
+        if (ev.involvesPlayer && this.hasRelic('dual_element')) {
+          for (const c of this.cultivators) {
+            if (c.alive && !c.isPlayer && Math.hypot(c.x - ev.x, c.y - ev.y) < 120) {
+              c.applyChill(1.6);
+              break;
+            }
+          }
         }
       } else if (ev.type === 'heavyHit') {
         if (Math.random() <= pScale * 0.7) {
@@ -1541,6 +1664,36 @@ export class BattleScene extends Phaser.Scene {
         if (ev.involvesPlayer) {
           soundEngine.playClash(1.4);
           this.cameras.main.shake(80, 0.003);
+        }
+        // 玄龟反甲壳 relic: reflect 45% of direct body damage taken by player!
+        if (
+          this.player?.alive &&
+          ev.damage &&
+          ev.color === 0xff4d6d &&
+          this.hasRelic('thorn_shell') &&
+          Math.hypot(ev.x - this.player.x, ev.y - this.player.y) < 60
+        ) {
+          const reflectDmg = Math.max(6, Math.round(ev.damage * 0.45));
+          let nearestAttacker: CultivatorEntity | null = null;
+          let bestD = 200;
+          for (const c of this.cultivators) {
+            if (!c.alive || c.isPlayer) continue;
+            const d = Math.hypot(c.x - this.player.x, c.y - this.player.y);
+            if (d < bestD) {
+              bestD = d;
+              nearestAttacker = c;
+            }
+          }
+          if (nearestAttacker) {
+            nearestAttacker.takeDirectDamage(reflectDmg);
+            nearestAttacker.triggerHitFlash();
+            this.spawnShockwave(this.player.x, this.player.y, 0x7ef7a8, 0.85);
+            if (showDmg) this.spawnDamageText(nearestAttacker.x, nearestAttacker.y - 24, `反伤-${reflectDmg}`, '#7ef7a8');
+            if (nearestAttacker.hp <= 0 && nearestAttacker.alive) {
+              nearestAttacker.alive = false;
+              this.handleCultivatorDeath(nearestAttacker, this.player);
+            }
+          }
         }
         if (showDmg && ev.damage && ev.involvesPlayer) {
           const isBlocked = (ev.shieldBlocked ?? 0) > 0;
@@ -1564,6 +1717,36 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private handleCultivatorDeath(victim: CultivatorEntity, killer: CultivatorEntity | null): void {
+    // 替死草人 (phoenix_doll) relic: cheat death ONCE, heal 45% HP & blast nearby foes back!
+    if (victim.isPlayer && this.hasRelic('phoenix_doll') && !this.phoenixUsed) {
+      this.phoenixUsed = true;
+      this.ownedRelics = this.ownedRelics.filter((r) => r !== 'phoenix_doll');
+      victim.alive = true;
+      victim.hp = Math.max(20, Math.round(victim.maxHp * 0.45));
+      victim.shieldHp = Math.round(victim.maxHp * 0.25);
+      victim.shieldMaxHp = Math.max(victim.shieldMaxHp, victim.shieldHp);
+      victim.shieldTimer = 2.4;
+      this.spawnShockwave(victim.x, victim.y, 0xffe46b, 3.6);
+      this.spawnSparkBurst(victim.x, victim.y, 0xffe066, 22);
+      soundEngine.playBreakthrough();
+      this.cameras.main.shake(240, 0.008);
+      for (const c of this.cultivators) {
+        if (!c.alive || c.isPlayer) continue;
+        const dx = c.x - victim.x;
+        const dy = c.y - victim.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 340 && d > 1) {
+          c.applyKnockback((dx / d) * 320, (dy / d) * 320);
+        }
+      }
+      gameBridge.emit('toast', {
+        text: '替死草人发动 · 死里逃生！',
+        subtext: '回复45%气血并震退敌阵',
+        accent: '#ffe066',
+      });
+      return;
+    }
+
     // Dramatic burst of victim's swords outward, magnetically curving into the killer!
     const wasLeader = victim.isLeader && !victim.isPlayer;
     const hadRelic = victim.hasRelic;
@@ -1634,6 +1817,28 @@ export class BattleScene extends Phaser.Scene {
         this.hitstopTimer = 0.045;
         this.killStreak += 1;
         this.killStreakTimer = 12;
+
+        // Earn Soul Coins (战功灵魄) for Wandering Merchant & Tower Defense building!
+        this.addSoulCoins(victim.isBoss ? 50 : wasLeader ? 32 : 18);
+
+        // 噬魂魔戒 (kill_giant) relic: permanent +6% atk & +12 maxHp per kill!
+        if (this.hasRelic('kill_giant')) {
+          killer.atkMult += 0.06;
+          killer.maxHp += 12;
+          killer.healHp(12);
+          killer.formation.refreshStats(killer.getStatModifiers());
+        }
+        // 贪婪聚财印 (greed_seal) relic: bonus high-tier blade drop on kill!
+        if (this.hasRelic('greed_seal')) {
+          this.spawnRandomGroundSword(
+            victim.x,
+            victim.y,
+            rollQualityTier(1.7, 3, 5),
+            rollSwordElement(0.75),
+            true,
+            killer.id
+          );
+        }
 
         soundEngine.playKillDevour();
         if (victim.isBoss) {
@@ -1767,6 +1972,12 @@ export class BattleScene extends Phaser.Scene {
           if (collector.isPlayer) {
             saveManager.recordDiscovery(loot.quality, loot.element);
             soundEngine.playPickup(loot.quality);
+            // 聚宝乾坤葫 (copy_gourd) relic: 28% chance to clone any picked-up sword!
+            if (this.hasRelic('copy_gourd') && Math.random() < 0.28) {
+              const dup = collector.addSword(loot.quality, loot.element, 1);
+              this.announceSynergies(dup.newSynergies);
+              this.spawnDamageText(collector.x - 16, collector.y - 30, '葫芦复制+1!', '#62f0d4');
+            }
             this.announceSynergies(newSynergies);
             if (synthesized.length > 0) {
               const highest = synthesized[synthesized.length - 1];
@@ -1968,6 +2179,46 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    this.merchantSpawnTimer -= dt;
+    const hasMerchant = this.landmarks.some((l) => l.active && l.kind === 'merchant');
+    if (this.merchantSpawnTimer <= 0 && !hasMerchant) {
+      this.merchantSpawnTimer = 46;
+      const ma = Math.random() * Math.PI * 2;
+      const md = Math.min(this.safeZoneRadius * 0.52, 420 + Math.random() * 260);
+      const mx = this.safeZoneX + Math.cos(ma) * md;
+      const my = this.safeZoneY + Math.sin(ma) * md;
+      const sprite = this.add.image(mx, my, 'prop_merchant').setDepth(7).setScale(0.92);
+      const label = this.add
+        .text(mx, my - 56, '云游仙商', {
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#ffe07d',
+          stroke: '#361408',
+          strokeThickness: 3,
+          resolution: RENDER_DPR,
+        })
+        .setOrigin(0.5)
+        .setDepth(20);
+      this.landmarks.push({
+        id: this.nextLandmarkId++,
+        kind: 'merchant',
+        x: mx,
+        y: my,
+        active: true,
+        hp: 100,
+        maxHp: 100,
+        ttl: 44,
+        sprite,
+        label,
+      });
+      this.spawnShockwave(mx, my, 0xffd859, 2.2);
+      gameBridge.emit('toast', {
+        text: '云游仙商现身！',
+        subtext: '靠近可购规则遗物或血契交易',
+        accent: '#ffe07d',
+      });
+    }
+
     this.worldEventTimer -= dt;
     // Guaranteed first Eight-Wastelands Relic drop around 38s if none active yet!
     const hasRelicActive =
@@ -2111,6 +2362,14 @@ export class BattleScene extends Phaser.Scene {
       for (const c of this.cultivators) {
         if (!c.alive) continue;
         const d = Math.hypot(c.x - lm.x, c.y - lm.y);
+        if (lm.kind === 'merchant') {
+          if (c.isPlayer && d < c.formation.outerRadius + 42 && !this.waitingForMerchant) {
+            this.openMerchant();
+            expired = true;
+            break;
+          }
+          continue;
+        }
         if (lm.kind === 'relic' && d < c.formation.outerRadius + 36) {
           c.relicTimer = 25;
           c.relicAwarded = false;
@@ -2153,7 +2412,8 @@ export class BattleScene extends Phaser.Scene {
           this.spawnShockwave(lm.x, lm.y, 0xffd859, 2.3);
           if (c.isPlayer) {
             soundEngine.playChestOpen();
-            gameBridge.emit('toast', { text: '开启秘宝 · +9神兵', accent: '#ffd859' });
+            this.addSoulCoins(22);
+            gameBridge.emit('toast', { text: '开启秘宝 · +9神兵 +22灵魄', accent: '#ffd859' });
           }
           expired = true;
           break;
@@ -2810,6 +3070,453 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private hasRelic(id: RelicId): boolean {
+    return this.ownedRelics.includes(id);
+  }
+
+  private addSoulCoins(rawAmount: number): void {
+    const mult = this.hasRelic('greed_seal') ? 1.45 : 1;
+    this.soulCoins += Math.max(1, Math.round(rawAmount * mult));
+  }
+
+  // ==================== 1. PALWORLD SPIRIT BEAST CAPTURE & COMPANION SQUAD ====================
+
+  private spawnWildBeast(): void {
+    if (this.wildBeasts.length >= 4) return;
+    const cfg = BEAST_LIST[Math.floor(Math.random() * BEAST_LIST.length)];
+    const shiny = Math.random() < 0.14;
+    const safeR = Math.max(320, this.safeZoneRadius * 0.78);
+    let bx = 0;
+    let by = 0;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 220 + Math.random() * Math.max(180, safeR - 220);
+      bx = this.safeZoneX + Math.cos(a) * r;
+      by = this.safeZoneY + Math.sin(a) * r;
+      if (!this.player || Math.hypot(bx - this.player.x, by - this.player.y) > 360) break;
+    }
+
+    const maxHp = shiny ? 130 : 88;
+    const sprite = this.add
+      .image(bx, by, getBeastTextureKey(cfg.id))
+      .setDepth(12)
+      .setScale(shiny ? 0.62 : 0.54);
+    const shinyRing = shiny
+      ? this.add
+          .arc(bx, by, 36, 0, 360, false, 0xffe46b, 0.14)
+          .setStrokeStyle(2.5, 0xffe46b, 0.92)
+          .setDepth(11)
+      : undefined;
+    const hpGfx = this.add.graphics().setDepth(21);
+    const label = this.add
+      .text(bx, by - 36, shiny ? `★闪光·${cfg.name}` : cfg.name, {
+        fontFamily: '"PingFang SC", sans-serif',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: shiny ? '#ffe878' : cfg.colorHex,
+        stroke: '#0d2118',
+        strokeThickness: 3,
+        resolution: RENDER_DPR,
+      })
+      .setOrigin(0.5)
+      .setDepth(22);
+
+    this.wildBeasts.push({
+      id: this.nextWildBeastId++,
+      beastId: cfg.id,
+      shiny,
+      x: bx,
+      y: by,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      wanderTimer: Math.random() * 1.5,
+      capturing: false,
+      sprite,
+      hpGfx,
+      label,
+      shinyRing,
+    });
+  }
+
+  private updateWildBeasts(dt: number): void {
+    this.wildBeastSpawnTimer -= dt;
+    if (this.wildBeastSpawnTimer <= 0) {
+      this.wildBeastSpawnTimer = 18;
+      if (this.wildBeasts.length < 4) this.spawnWildBeast();
+    }
+
+    for (let i = this.wildBeasts.length - 1; i >= 0; i--) {
+      const wb = this.wildBeasts[i];
+      if (wb.capturing) continue;
+
+      wb.wanderTimer -= dt;
+      if (wb.wanderTimer <= 0) {
+        wb.wanderTimer = 1.6 + Math.random() * 1.8;
+        const a = Math.random() * Math.PI * 2;
+        const spd = 48 + Math.random() * 44;
+        wb.vx = Math.cos(a) * spd;
+        wb.vy = Math.sin(a) * spd;
+      }
+
+      // Gently flee if player is chipping its HP
+      if (this.player?.alive) {
+        const dPlayer = Math.hypot(this.player.x - wb.x, this.player.y - wb.y);
+        if (dPlayer < this.player.formation.outerRadius + 34) {
+          const dps = Math.max(38, 42 + this.player.formation.swords.length * 4.5);
+          wb.hp -= dps * dt;
+          if (Math.random() < dt * 7) {
+            this.spawnSparkBurst(wb.x, wb.y, BEASTS[wb.beastId].colorInt, 3);
+          }
+          // Flee slightly
+          if (dPlayer > 1) {
+            wb.vx = ((wb.x - this.player.x) / dPlayer) * 95;
+            wb.vy = ((wb.y - this.player.y) / dPlayer) * 95;
+          }
+          // Auto-throw 缚灵葫芦 (Pal Sphere!) once HP drops below 50%!
+          if (wb.hp <= wb.maxHp * 0.5) {
+            this.captureWildBeast(wb);
+            continue;
+          }
+        }
+      }
+
+      wb.x += wb.vx * dt;
+      wb.y += wb.vy * dt;
+      const dist0 = Math.hypot(wb.x, wb.y);
+      const maxR = Math.max(320, this.mapRadius - 90);
+      if (dist0 > maxR) {
+        wb.x = (wb.x / dist0) * maxR;
+        wb.y = (wb.y / dist0) * maxR;
+        wb.vx *= -1;
+        wb.vy *= -1;
+      }
+
+      const bob = Math.sin(this.elapsedSec * 5.2 + wb.id) * 4;
+      wb.sprite.setPosition(wb.x, wb.y + bob);
+      if (wb.vx < -8) wb.sprite.setFlipX(true);
+      else if (wb.vx > 8) wb.sprite.setFlipX(false);
+      wb.shinyRing?.setPosition(wb.x, wb.y);
+      wb.label.setPosition(wb.x, wb.y - 36 + bob * 0.5);
+
+      // Draw crisp wild beast HP bar with capture threshold tick at 50%!
+      const bw = 42;
+      const bh = 5;
+      const bx = wb.x - bw / 2;
+      const by = wb.y - 26 + bob * 0.5;
+      const ratio = Math.max(0, Math.min(1, wb.hp / wb.maxHp));
+      wb.hpGfx.clear();
+      wb.hpGfx.fillStyle(0x0c2016, 0.85);
+      wb.hpGfx.fillRoundedRect(bx - 1, by - 1, bw + 2, bh + 2, 3);
+      wb.hpGfx.fillStyle(wb.shiny ? 0xffe066 : BEASTS[wb.beastId].colorInt, 1);
+      wb.hpGfx.fillRoundedRect(bx, by, bw * ratio, bh, 2);
+      wb.hpGfx.lineStyle(1.4, 0xffffff, 0.85);
+      wb.hpGfx.lineBetween(bx + bw * 0.5, by - 1, bx + bw * 0.5, by + bh + 1);
+    }
+  }
+
+  private captureWildBeast(wb: WildBeastEntity): void {
+    if (wb.capturing || !this.player?.alive) return;
+    wb.capturing = true;
+    const cfg = BEASTS[wb.beastId];
+    const gourd = this.add.image(this.player.x, this.player.y - 12, 'prop_gourd').setDepth(26).setScale(0.68);
+    soundEngine.playPickup(5);
+
+    this.tweens.add({
+      targets: gourd,
+      x: wb.x,
+      y: wb.y - 6,
+      rotation: Math.PI * 3,
+      duration: 320,
+      ease: 'Cubic.Out',
+      onComplete: () => {
+        if (!this.scene.isActive() || !this.matchRunning || !this.wildBeasts.includes(wb)) {
+          gourd.destroy();
+          return;
+        }
+        // Suck beast into gourd with dramatic golden burst!
+        wb.sprite.setVisible(false);
+        wb.hpGfx.clear();
+        wb.label.setVisible(false);
+        wb.shinyRing?.setVisible(false);
+        this.spawnShockwave(wb.x, wb.y, wb.shiny ? 0xffe46b : cfg.colorInt, 2.2);
+        this.spawnSparkBurst(wb.x, wb.y, 0xffe878, 16);
+
+        this.tweens.add({
+          targets: gourd,
+          scale: 0.95,
+          angle: 18,
+          yoyo: true,
+          repeat: 1,
+          duration: 130,
+          onComplete: () => {
+            gourd.destroy();
+            if (!this.matchRunning || !this.wildBeasts.includes(wb)) {
+              return;
+            }
+            wb.sprite.destroy();
+            wb.hpGfx.destroy();
+            wb.label.destroy();
+            wb.shinyRing?.destroy();
+            const idx = this.wildBeasts.indexOf(wb);
+            if (idx !== -1) this.wildBeasts.splice(idx, 1);
+
+            const { isNew, starsUp, beast } = saveManager.captureBeast(wb.beastId, wb.shiny);
+            void cloudSaveService.syncUp(true);
+            this.capturedThisMatch.push({ id: wb.beastId, name: cfg.name, shiny: wb.shiny });
+            this.addSoulCoins(wb.shiny ? 34 : 18);
+            soundEngine.playSynthesis();
+
+            const maxSquad = this.hasRelic('beast_bell') ? 4 : 3;
+            const joined = this.squadBeasts.length < maxSquad;
+            if (joined) {
+              this.addCompanionBeast(wb.beastId, wb.shiny, beast.stars);
+            }
+            if (this.player?.alive) {
+              this.spawnDamageText(
+                this.player.x,
+                this.player.y - 42,
+                `🎉收服${wb.shiny ? '★闪光' : ''}${cfg.name}！`,
+                wb.shiny ? '#ffe878' : cfg.colorHex
+              );
+            }
+            gameBridge.emit('toast', {
+              text: `葫芦收服 · ${wb.shiny ? '★闪光 ' : ''}${cfg.name}${starsUp ? ` (${beast.stars}★升星!)` : ''}`,
+              subtext: joined
+                ? `已加入随行作战小队 · ${isNew ? '并入驻洞府打工' : '洞府星级提升'}`
+                : '小队已满 · 已送回洞府打工增产！',
+              accent: wb.shiny ? '#ffe46b' : cfg.colorHex,
+            });
+          },
+        });
+      },
+    });
+  }
+
+  private addCompanionBeast(beastId: BeastId, shiny: boolean, stars: number): void {
+    if (!this.player) return;
+    const sprite = this.add
+      .image(this.player.x, this.player.y, getBeastTextureKey(beastId))
+      .setDepth(15)
+      .setScale(shiny ? 0.5 : 0.44);
+    const shinyRing = shiny
+      ? this.add
+          .arc(this.player.x, this.player.y, 26, 0, 360, false, 0xffe46b, 0.14)
+          .setStrokeStyle(2, 0xffe46b, 0.88)
+          .setDepth(14)
+      : undefined;
+    this.squadBeasts.push({
+      beastId,
+      shiny,
+      stars,
+      x: this.player.x,
+      y: this.player.y,
+      cd: 1.2 + this.squadBeasts.length * 0.5,
+      orbitOff: this.squadBeasts.length * 1.15 - 1.15,
+      sprite,
+      shinyRing,
+    });
+  }
+
+  private updateSquadBeasts(dt: number): void {
+    const p = this.player;
+    if (!p?.alive || this.squadBeasts.length === 0) return;
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+    const bellCdMult = this.hasRelic('beast_bell') ? 0.65 : 1;
+    const bellDmgMult = this.hasRelic('beast_bell') ? 1.4 : 1;
+
+    for (let i = 0; i < this.squadBeasts.length; i++) {
+      const cb = this.squadBeasts[i];
+      const cfg = BEASTS[cb.beastId];
+      // Follow smoothly in a lively arc behind player's heading
+      const followAngle = this.playerHeadingAngle + Math.PI + (i - (this.squadBeasts.length - 1) * 0.5) * 0.72;
+      const followDist = 66 + (i % 2) * 18;
+      const targetX = p.x + Math.cos(followAngle) * followDist;
+      const targetY = p.y + Math.sin(followAngle) * followDist;
+      cb.x = Phaser.Math.Linear(cb.x, targetX, Math.min(1, dt * 6.5));
+      cb.y = Phaser.Math.Linear(cb.y, targetY, Math.min(1, dt * 6.5));
+      const hop = Math.sin(this.elapsedSec * 7 + i * 2) * 4;
+      cb.sprite.setPosition(cb.x, cb.y + hop);
+      cb.sprite.setFlipX(targetX < cb.x);
+      cb.shinyRing?.setPosition(cb.x, cb.y + hop);
+
+      cb.cd -= dt;
+      if (cb.cd > 0) continue;
+
+      const starMult = (1 + (cb.stars - 1) * 0.22) * (cb.shiny ? 1.3 : 1) * bellDmgMult;
+      const baseDmg = Math.round((20 + p.realmIndex * 7) * starMult);
+
+      if (cb.beastId === 'jade_turtle') {
+        cb.cd = cfg.skillCooldown * bellCdMult;
+        const healAmt = Math.round(p.maxHp * 0.08 * starMult);
+        p.healHp(healAmt);
+        const shieldAdd = Math.round(p.maxHp * 0.12);
+        p.shieldMaxHp = Math.max(p.shieldMaxHp, Math.round(p.maxHp * 0.45));
+        p.shieldHp = Math.min(p.shieldMaxHp, p.shieldHp + shieldAdd);
+        p.shieldTimer = Math.max(p.shieldTimer, 2.5);
+        this.spawnShockwave(cb.x, cb.y, 0x52e8a8, 1.3);
+        if (showDmg) this.spawnDamageText(p.x, p.y - 26, `🐢+${healAmt}`, '#62f5b8');
+        continue;
+      }
+
+      // Offensive companion beasts seek nearest enemy within 360px
+      const enemies = this.cultivators
+        .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - cb.x, c.y - cb.y) <= 360)
+        .sort((a, b) => Math.hypot(a.x - cb.x, a.y - cb.y) - Math.hypot(b.x - cb.x, b.y - cb.y));
+      if (enemies.length === 0) {
+        cb.cd = 0.4;
+        continue;
+      }
+
+      cb.cd = cfg.skillCooldown * bellCdMult;
+      const target = enemies[0];
+      if (cb.beastId === 'frost_fox') {
+        target.applyChill(2.2);
+        target.takeDirectDamage(baseDmg);
+        target.triggerHitFlash();
+        this.spawnSparkBurst(target.x, target.y, 0x64f0ff, 8);
+        if (showDmg) this.spawnDamageText(target.x, target.y - 20, `🦊-${baseDmg}`, '#7ef7ff');
+      } else if (cb.beastId === 'thunder_bird') {
+        for (const t of enemies.slice(0, 2)) {
+          if (!this.matchRunning || !t.alive) break;
+          this.spawnLightningArc(cb.x, cb.y, t.x, t.y);
+          t.takeDirectDamage(baseDmg);
+          t.triggerHitFlash();
+          if (showDmg) this.spawnDamageText(t.x, t.y - 22, `⚡-${baseDmg}`, '#b894ff');
+          if (t.hp <= 0 && t.alive) {
+            t.alive = false;
+            this.handleCultivatorDeath(t, p);
+          }
+        }
+        continue;
+      } else if (cb.beastId === 'flame_qilin') {
+        this.spawnShockwave(target.x, target.y, 0xff6e3b, 1.45);
+        this.spawnSparkBurst(target.x, target.y, 0xff8a3b, 10);
+        for (const t of enemies) {
+          if (!this.matchRunning) break;
+          if (t.alive && Math.hypot(t.x - target.x, t.y - target.y) <= 105) {
+            t.takeDirectDamage(baseDmg);
+            t.triggerHitFlash();
+            if (showDmg) this.spawnDamageText(t.x, t.y - 22, `🔥-${baseDmg}`, '#ff8a4c');
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, p);
+            }
+          }
+        }
+        continue;
+      } else if (cb.beastId === 'blood_bat') {
+        target.takeDirectDamage(baseDmg);
+        target.triggerHitFlash();
+        const drain = Math.max(5, Math.round(baseDmg * 0.48));
+        p.healHp(drain);
+        this.spawnVampireOrb(target.x, target.y, p.x, p.y);
+        if (showDmg) this.spawnDamageText(target.x, target.y - 20, `🦇-${baseDmg}`, '#ff5c94');
+      }
+
+      if (target.hp <= 0 && target.alive) {
+        target.alive = false;
+        this.handleCultivatorDeath(target, p);
+      }
+    }
+  }
+
+  // ==================== 2. WANDERING IMMORTAL MERCHANT & RELICS ====================
+
+  private openMerchant(): void {
+    if (!this.player?.alive) return;
+    this.waitingForMerchant = true;
+    this.matchPaused = true;
+    this.currentMerchantOffers = rollMerchantOffers(this.ownedRelics);
+    this.joystick?.reset();
+    soundEngine.playSynthesis();
+    gameBridge.emit('merchantOpen', {
+      soulCoins: this.soulCoins,
+      hp: Math.ceil(this.player.hp),
+      maxHp: Math.ceil(this.player.maxHp),
+      offers: this.currentMerchantOffers,
+    });
+  }
+
+  private handleMerchantBuy(offerId: string): void {
+    if (!this.player?.alive || !this.waitingForMerchant) return;
+    const offer = this.currentMerchantOffers.find((o) => o.offerId === offerId);
+    if (!offer) return;
+
+    if (offer.costType === 'souls') {
+      if (this.soulCoins < offer.costValue) return;
+      this.soulCoins -= offer.costValue;
+    } else {
+      const hpCost = Math.floor(this.player.hp * (offer.costValue / 100));
+      if (this.player.hp - hpCost < 10) return;
+      this.player.hp -= hpCost;
+    }
+
+    if (offer.kind === 'relic' && offer.relicId && !this.ownedRelics.includes(offer.relicId)) {
+      this.ownedRelics.push(offer.relicId);
+      soundEngine.playBreakthrough();
+      this.spawnShockwave(this.player.x, this.player.y, 0xffe066, 2.4);
+      gameBridge.emit('toast', {
+        text: `获得遗物 · ${RELICS[offer.relicId].name}`,
+        subtext: RELICS[offer.relicId].desc,
+        accent: RELICS[offer.relicId].color,
+      });
+    } else if (offer.kind === 'sword_pack') {
+      soundEngine.playSynthesis();
+      for (let k = 0; k < 2; k++) {
+        const el = rollSwordElement(0.85);
+        const res = this.player.addSword(4, el, 1);
+        saveManager.recordDiscovery(4, el);
+        this.announceSynergies(res.newSynergies);
+        if (res.realmUp !== null) {
+          this.pendingMerchantBreakthrough = Math.max(this.pendingMerchantBreakthrough ?? 0, res.realmUp);
+        }
+      }
+      gameBridge.emit('toast', { text: '购得天品神兵匣 · +2天品飞剑', accent: '#ffd859' });
+    } else if (offer.kind === 'divine_sword') {
+      soundEngine.playBreakthrough();
+      const el = rollSwordElement(0.95);
+      const res = this.player.addSword(6, el, 1);
+      saveManager.recordDiscovery(6, el);
+      this.announceSynergies(res.newSynergies);
+      if (res.realmUp !== null) {
+        this.pendingMerchantBreakthrough = Math.max(this.pendingMerchantBreakthrough ?? 0, res.realmUp);
+      }
+      gameBridge.emit('toast', { text: '血契铸剑 · 获神品神兵！', accent: '#ff5268' });
+    }
+
+    this.currentMerchantOffers = this.currentMerchantOffers.filter((o) => o.offerId !== offerId);
+    if (this.currentMerchantOffers.length === 0) {
+      gameBridge.emit('merchantOpen', {
+        soulCoins: this.soulCoins,
+        hp: Math.ceil(this.player.hp),
+        maxHp: Math.ceil(this.player.maxHp),
+        offers: [],
+      });
+      this.handleMerchantClose();
+    } else {
+      gameBridge.emit('merchantOpen', {
+        soulCoins: this.soulCoins,
+        hp: Math.ceil(this.player.hp),
+        maxHp: Math.ceil(this.player.maxHp),
+        offers: this.currentMerchantOffers,
+      });
+    }
+  }
+
+  private handleMerchantClose(): void {
+    if (!this.waitingForMerchant) return;
+    this.waitingForMerchant = false;
+    this.matchPaused = false;
+    this.emitHud();
+    const pendingRealm = this.pendingMerchantBreakthrough;
+    this.pendingMerchantBreakthrough = null;
+    if (pendingRealm !== null && this.matchRunning && this.player?.alive) {
+      this.triggerPlayerBreakthrough(pendingRealm);
+    }
+  }
+
   private updateSwordRain(dt: number): void {
     if (this.swordRainTimer > 0) {
       this.swordRainTimer = Math.max(0, this.swordRainTimer - dt);
@@ -2996,15 +3703,16 @@ export class BattleScene extends Phaser.Scene {
       const dy = lm.y - this.player.y;
       if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) continue;
       const isRelic = lm.kind === 'relic';
+      const isMerchant = lm.kind === 'merchant';
       candidates.push({
         wx: lm.x,
         wy: lm.y,
         dist: Math.hypot(dx, dy),
-        ringColor: isRelic ? 0xffe46b : lm.kind === 'chest' ? 0xffd84d : 0x5ee8dc,
-        fillColor: isRelic ? 0x7d1c12 : lm.kind === 'chest' ? 0x5c3608 : 0x10403b,
-        label: isRelic ? '神' : lm.kind === 'chest' ? '匣' : '冢',
-        textColor: isRelic ? '#fff3a8' : lm.kind === 'chest' ? '#ffe88a' : '#8ef7ee',
-        priority: isRelic ? 99 : 90,
+        ringColor: isRelic ? 0xffe46b : isMerchant ? 0xffb84d : lm.kind === 'chest' ? 0xffd84d : 0x5ee8dc,
+        fillColor: isRelic ? 0x7d1c12 : isMerchant ? 0x6b2810 : lm.kind === 'chest' ? 0x5c3608 : 0x10403b,
+        label: isRelic ? '神' : isMerchant ? '商' : lm.kind === 'chest' ? '匣' : '冢',
+        textColor: isRelic ? '#fff3a8' : isMerchant ? '#ffe89c' : lm.kind === 'chest' ? '#ffe88a' : '#8ef7ee',
+        priority: isRelic ? 99 : isMerchant ? 94 : 90,
         pulse: true,
       });
     }
@@ -3506,6 +4214,19 @@ export class BattleScene extends Phaser.Scene {
         awakened: syn.awakened,
       })),
       activeBuffs,
+      soulCoins: this.soulCoins,
+      ownedRelics: this.ownedRelics.map((rid) => ({
+        id: rid,
+        name: RELICS[rid].name,
+        color: RELICS[rid].color,
+        desc: RELICS[rid].desc,
+      })),
+      squadBeasts: this.squadBeasts.map((cb) => ({
+        id: cb.beastId,
+        name: BEASTS[cb.beastId].name,
+        color: BEASTS[cb.beastId].colorHex,
+        shiny: cb.shiny,
+      })),
       minimap: {
         mapRadius: this.mapRadius,
         playerX: this.player.x,
@@ -3520,6 +4241,14 @@ export class BattleScene extends Phaser.Scene {
           const rh = alive.find((c) => c.hasRelic);
           return rh ? { x: rh.x, y: rh.y, isPlayer: rh.isPlayer } : null;
         })(),
+        wildBeasts: this.wildBeasts
+          .filter((wb) => !wb.capturing)
+          .map((wb) => ({
+            x: wb.x,
+            y: wb.y,
+            color: wb.shiny ? '#ffe878' : BEASTS[wb.beastId].colorHex,
+            shiny: wb.shiny,
+          })),
         enemies: alive
           .filter((c) => !c.isPlayer)
           .map((c) => {
@@ -3555,6 +4284,9 @@ export class BattleScene extends Phaser.Scene {
     this.matchRunning = false;
     this.matchPaused = false;
     this.waitingForTalent = false;
+    this.waitingForMerchant = false;
+    this.currentMerchantOffers = [];
+    this.pendingMerchantBreakthrough = null;
     this.plazaActive = false;
     this.swordRainTimer = 0;
     this.finalShowdownActive = false;
@@ -3566,6 +4298,7 @@ export class BattleScene extends Phaser.Scene {
     const finalRank = victory ? 1 : Math.max(2, alive.length + 1);
     const realm = REALMS[this.player.realmIndex] ?? REALMS[0];
 
+    const greedBonus = this.hasRelic('greed_seal') ? Math.round((this.player.kills * 8 + 20) * 0.45) : 0;
     const { earnedStones, newAchievements, isNewRecord } = saveManager.recordMatchResult({
       mode: this.mode,
       difficulty: this.difficulty,
@@ -3576,7 +4309,7 @@ export class BattleScene extends Phaser.Scene {
       swordsDevoured: this.player.swordsDevoured,
       survivalSec: this.elapsedSec,
       realmIndex: this.player.realmIndex,
-      bonusStones: this.relicBonusStones,
+      bonusStones: this.relicBonusStones + greedBonus,
     });
     void cloudSaveService.syncUp(true);
 
@@ -3607,6 +4340,7 @@ export class BattleScene extends Phaser.Scene {
       characterName: this.player.name,
       killerName,
       isNewRecord,
+      capturedBeasts: [...this.capturedThisMatch],
     };
 
     gameBridge.emit('matchEnd', summary);

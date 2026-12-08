@@ -1,9 +1,16 @@
-import type { DifficultyId, GameModeId, HudSnapshot, MatchSummary, TalentConfig } from '../types';
+import type { DifficultyId, GameModeId, HudSnapshot, MatchSummary, MerchantOffer, TalentConfig } from '../types';
 
 export interface StartMatchPayload {
   mode: GameModeId;
   characterId: string;
   difficulty: DifficultyId;
+}
+
+export interface MerchantEventPayload {
+  soulCoins: number;
+  hp: number;
+  maxHp: number;
+  offers: MerchantOffer[];
 }
 
 export interface BreakthroughEventPayload {
@@ -36,6 +43,7 @@ export interface KillstreakEventPayload {
 type ListenerMap = {
   hud: (snapshot: HudSnapshot) => void;
   breakthrough: (payload: BreakthroughEventPayload) => void;
+  merchantOpen: (payload: MerchantEventPayload) => void;
   toast: (payload: ToastEventPayload) => void;
   killstreak: (payload: KillstreakEventPayload) => void;
   matchEnd: (summary: MatchSummary) => void;
@@ -43,6 +51,8 @@ type ListenerMap = {
   startMatch: (payload: StartMatchPayload) => void;
   selectTalent: (talentId: string) => void;
   rerollBreakthrough: () => void;
+  merchantBuy: (offerId: string) => void;
+  merchantClose: () => void;
   setPaused: (paused: boolean) => void;
   quitMatch: () => void;
   previewCharacter: (characterId: string) => void;

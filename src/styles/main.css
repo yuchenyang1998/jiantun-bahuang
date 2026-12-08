@@ -2162,3 +2162,137 @@ body,
   box-shadow: 0 0 10px rgba(255, 220, 96, 0.42);
   font-weight: 900;
 }
+
+.talent-card.blood-pact {
+  background: linear-gradient(135deg, #fff4f5, #fde3e6);
+  border-color: rgba(214, 58, 48, 0.55);
+}
+
+.merchant-cost-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(25, 135, 100, 0.12);
+  color: var(--jade);
+  white-space: nowrap;
+}
+
+.merchant-cost-pill.blood {
+  background: rgba(214, 58, 48, 0.14);
+  color: #b82032;
+}
+
+.work-harvest-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #fffdf6, #f4ebce);
+  border: 1.5px solid var(--border-gold);
+  margin-bottom: 10px;
+}
+
+.work-station-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.work-station-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: rgba(255, 253, 245, 0.88);
+  border: 1.4px dashed rgba(182, 152, 98, 0.5);
+  min-height: 112px;
+}
+
+.work-station-slot.occupied {
+  border-style: solid;
+  border-color: rgba(25, 135, 100, 0.45);
+  background: linear-gradient(180deg, #ffffff, #ebf9f2);
+}
+
+.work-station-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-main);
+}
+
+.work-station-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  margin-top: 2px;
+  animation: beastWorkBounce 1.8s ease-in-out infinite;
+}
+
+@keyframes beastWorkBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.work-station-beast {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--jade);
+  margin-top: 1px;
+}
+
+.work-unassign-btn {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 144, 131, 0.45);
+  background: #ffffff;
+  color: var(--ink-sub);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.work-station-empty {
+  margin-top: 18px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.work-station-empty span {
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.beast-portrait-box {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  border: 2px solid var(--border-gold);
+  background: radial-gradient(circle, rgba(255, 250, 232, 0.9), rgba(226, 238, 230, 0.9));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.beast-portrait-box img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}
+
+.panel-item.beast-locked {
+  opacity: 0.72;
+}
+
+.panel-item.beast-locked .beast-portrait-box img {
+  filter: grayscale(0.85) brightness(0.75);
+}

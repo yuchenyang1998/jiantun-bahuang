@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeAlias, normalizeSyncCode, timingSafeEqual, validateSaveObject } from '../../functions/api/_shared';
+import { computePendingWorkforceStones, computeWorkforceBattleBonuses, computeWorkforceYieldPerHour } from '../config/beasts';
 import { CHARACTERS } from '../config/characters';
 import { DIFFICULTIES } from '../config/meta';
 import { getRealmByPower } from '../config/realms';
+import { RELIC_LIST, rollMerchantOffers } from '../config/relics';
 import { computeActiveSynergies, sumSynergyEffects } from '../config/synergies';
 import { rollTalentChoices } from '../config/talents';
 import { resolvePairCombat, type CombatantView, type CombatStepResult } from '../game/CombatResolver';
@@ -324,5 +326,40 @@ describe('Cloud Save Validation & Security', () => {
     attacker.formation.swords[0].clashCooldown = 0;
     resolvePairCombat(attacker, vulnBoss, { fx: [], kills: [] });
     expect(300 - vulnBoss.hp).toBeGreaterThan(300 - normalBoss.hp);
+  });
+
+  it('computes Cave Abode Spirit Beast workforce idle yield and battle bonuses accurately', () => {
+    const beasts = {
+      jade_turtle: { id: 'jade_turtle' as const, count: 4, stars: 3, shiny: true },
+      flame_qilin: { id: 'flame_qilin' as const, count: 1, stars: 1, shiny: false },
+    };
+    const stations = {
+      mine: 'jade_turtle' as const,
+      furnace: 'flame_qilin' as const,
+      forge: null,
+    };
+    const perHr = computeWorkforceYieldPerHour(beasts, stations);
+    // jade_turtle: 48 * 1.25 (mine) * 1.5 (3-star) * 1.35 (shiny) = 121.5; flame_qilin: 28 -> ~150/hr
+    expect(perHr).toBeGreaterThan(140);
+    const now = 1_700_000_000_000;
+    expect(computePendingWorkforceStones(beasts, stations, now - 2 * 3_600_000, now)).toBe(perHr * 2);
+    // Caps offline accumulation cleanly at 12 hours
+    expect(computePendingWorkforceStones(beasts, stations, now - 48 * 3_600_000, now)).toBe(perHr * 12);
+
+    const bonuses = computeWorkforceBattleBonuses(beasts, stations);
+    expect(bonuses.maxHpFlat).toBeGreaterThan(18);
+    expect(bonuses.atkPct).toBeCloseTo(0.08);
+  });
+
+  it('rolls 3 merchant offers excluding owned relics and includes a blood pact slot', () => {
+    const offers = rollMerchantOffers(['phoenix_doll', 'copy_gourd']);
+    expect(offers.length).toBe(3);
+    expect(offers.some((o) => o.costType === 'hp_pct')).toBe(true);
+    expect(offers.every((o) => o.relicId !== 'phoenix_doll' && o.relicId !== 'copy_gourd')).toBe(true);
+
+    const allOwned = RELIC_LIST.map((r) => r.id);
+    const fallback = rollMerchantOffers(allOwned);
+    expect(fallback.length).toBe(3);
+    expect(fallback.some((o) => o.kind === 'divine_sword')).toBe(true);
   });
 });

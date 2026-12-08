@@ -12,7 +12,7 @@ export interface GroundLootView {
 export interface WorldLandmarkView {
   x: number;
   y: number;
-  kind?: 'chest' | 'tomb' | 'relic';
+  kind?: 'chest' | 'tomb' | 'relic' | 'merchant';
   active: boolean;
 }
 

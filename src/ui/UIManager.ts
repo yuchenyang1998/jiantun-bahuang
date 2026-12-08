@@ -1,18 +1,32 @@
 import { soundEngine, type VoiceId } from '../audio/SoundEngine';
+import {
+  BEAST_LIST,
+  BEASTS,
+  computePendingWorkforceStones,
+  computeWorkforceBattleBonuses,
+  computeWorkforceYieldPerHour,
+  WORK_STATIONS,
+} from '../config/beasts';
 import { CHARACTERS, getCharacterById } from '../config/characters';
 import { ACHIEVEMENTS, DIFFICULTY_LIST, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
 import { SYNERGIES } from '../config/synergies';
 import { SWORD_TYPE_LIST, SWORD_TYPES } from '../config/swordTypes';
-import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload, type ToastEventPayload } from '../game/GameBridge';
-import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
+import {
+  gameBridge,
+  type BreakthroughEventPayload,
+  type KillstreakEventPayload,
+  type MerchantEventPayload,
+  type ToastEventPayload,
+} from '../game/GameBridge';
+import { getBeastPortraitUrl, getCharacterPortraitUrl } from '../graphics/TextureBakery';
 import { cloudSaveService, type GlobalLeaderboardResult } from '../storage/CloudSaveService';
 import { saveManager } from '../storage/SaveManager';
-import type { DifficultyId, GameModeId, GraphicsQuality, HudSnapshot, MatchSummary } from '../types';
+import type { BeastId, DifficultyId, GameModeId, GraphicsQuality, HudSnapshot, MatchSummary, WorkStationId } from '../types';
 import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 
 type ScreenState = 'home' | 'battle' | 'result';
-type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough' | 'leaderboard';
+type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough' | 'leaderboard' | 'merchant';
 
 function escapeHtml(raw: string): string {
   return raw
@@ -39,6 +53,8 @@ export class UIManager {
 
   private latestHud: HudSnapshot | null = null;
   private latestBreakthrough: BreakthroughEventPayload | null = null;
+  private latestMerchant: MerchantEventPayload | null = null;
+  private caveTab: 'beasts' | 'meta' = 'beasts';
   private latestSummary: MatchSummary | null = null;
   private previewCharId: string = saveManager.get().selectedCharacterId;
   private minimapCollapsed = false;
@@ -112,6 +128,20 @@ export class UIManager {
       this.render();
     });
 
+    gameBridge.on('merchantOpen', (payload) => {
+      if (payload.offers.length === 0) {
+        this.latestMerchant = null;
+        if (this.modal === 'merchant') {
+          this.modal = 'none';
+          this.render();
+        }
+        return;
+      }
+      this.latestMerchant = payload;
+      this.modal = 'merchant';
+      this.render();
+    });
+
     gameBridge.on('toast', (payload) => {
       const id = this.nextToastId++;
       this.toasts.push({ id, payload });
@@ -130,7 +160,7 @@ export class UIManager {
     });
 
     gameBridge.on('pausedChanged', (paused) => {
-      if (this.screen === 'battle' && this.modal !== 'breakthrough' && this.modal !== 'leaderboard') {
+      if (this.screen === 'battle' && this.modal !== 'breakthrough' && this.modal !== 'leaderboard' && this.modal !== 'merchant') {
         this.modal = paused ? 'pause' : 'none';
         this.render();
       }
@@ -139,6 +169,8 @@ export class UIManager {
     gameBridge.on('matchEnd', (summary) => {
       this.clearFtueHint();
       this.latestSummary = summary;
+      this.latestMerchant = null;
+      this.latestBreakthrough = null;
       this.reportCopied = false;
       this.screen = 'result';
       this.modal = 'none';
@@ -163,6 +195,8 @@ export class UIManager {
     this.screen = 'battle';
     this.modal = 'none';
     this.latestHud = null;
+    this.latestMerchant = null;
+    this.latestBreakthrough = null;
     this.prevDashCooling = false;
     this.prevBurstCooling = false;
     this.prevShieldCooling = false;
@@ -302,10 +336,17 @@ export class UIManager {
     const canUnlockChar = CHARACTERS.some(
       (c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost
     );
-    const canUpgradeMeta = META_UPGRADES.some((u) => {
-      const lv = save.metaUpgrades[u.id] ?? 0;
-      return lv < u.maxLevel && save.spiritStones >= getMetaUpgradeCost(u, lv);
-    });
+    const pendingWorkStones = computePendingWorkforceStones(
+      save.beasts,
+      save.workStations,
+      save.lastBeastHarvestAt
+    );
+    const canUpgradeMeta =
+      pendingWorkStones >= 5 ||
+      META_UPGRADES.some((u) => {
+        const lv = save.metaUpgrades[u.id] ?? 0;
+        return lv < u.maxLevel && save.spiritStones >= getMetaUpgradeCost(u, lv);
+      });
 
     return `
       <div class="home-screen">
@@ -574,6 +615,13 @@ export class UIManager {
               </span>
             </div>
             ${
+              r.capturedBeasts && r.capturedBeasts.length > 0
+                ? `<div style="margin-top:6px; text-align:left; font-size:11px; color:var(--gold-ink); font-weight:700; line-height:1.5;">
+                    收服灵兽入洞府：${r.capturedBeasts.map((b) => `${b.shiny ? '★闪光' : ''}${b.name}`).join('、')}
+                   </div>`
+                : ''
+            }
+            ${
               r.newAchievements.length > 0
                 ? `<div style="margin-top:8px; text-align:left; font-size:11px; color:var(--jade); font-weight:600; line-height:1.5;">
                     新达成成就：${r.newAchievements.map((a) => `【${a.name}】+${a.rewardStones}`).join('、')}
@@ -725,6 +773,52 @@ export class UIManager {
                 .join('')}
             </div>
             <button class="mini-btn secondary" style="width:100%; margin-top:12px; padding:10px;" data-action="close-leaderboard">返回战局</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.modal === 'merchant' && this.latestMerchant) {
+      const m = this.latestMerchant;
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div style="text-align:center; margin-bottom:10px;">
+              <div style="font-size:11px; letter-spacing:2px; color:var(--gold-ink); font-weight:800;">奇遇仙缘 · 限购一次</div>
+              <h2 class="ceremony-title" style="color:var(--ink-main); margin-top:2px;">云游奇珍阁</h2>
+              <div style="display:flex; justify-content:center; gap:12px; margin-top:6px; font-size:12px; font-weight:800;">
+                <span style="color:var(--jade);">战功灵魄：${m.soulCoins}</span>
+                <span style="color:#c93545;">当前气血：${m.hp}/${m.maxHp}</span>
+              </div>
+            </div>
+            <div class="talent-stack">
+              ${m.offers
+                .map((of) => {
+                  const isBlood = of.costType === 'hp_pct';
+                  const canAfford = isBlood ? m.hp > Math.floor(m.hp * (of.costValue / 100)) + 10 : m.soulCoins >= of.costValue;
+                  const costLabel = isBlood ? `🩸献祭 ${of.costValue}% 气血` : `✨ ${of.costValue} 灵魄`;
+                  return `
+                    <button
+                      class="talent-card ${isBlood ? 'blood-pact' : ''}"
+                      data-action="merchant-buy"
+                      data-id="${of.offerId}"
+                      ${canAfford ? '' : 'disabled'}
+                    >
+                      <div style="flex:1; text-align:left;">
+                        <div class="row-between">
+                          <strong style="font-size:14px; color:${isBlood ? '#b82032' : 'var(--ink-main)'};">${of.title}</strong>
+                          <span class="merchant-cost-pill ${isBlood ? 'blood' : ''}">${costLabel}</span>
+                        </div>
+                        <div style="font-size:11px; color:var(--ink-sub); margin-top:4px; line-height:1.42;">${of.desc}</div>
+                      </div>
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>
+            <button class="mini-btn secondary" style="width:100%; margin-top:12px; padding:10px;" data-action="merchant-close">
+              暂不交易，返回战局
+            </button>
           </div>
         </div>
       `;
@@ -892,44 +986,151 @@ export class UIManager {
 
     if (this.modal === 'upgrades') {
       const save = saveManager.get();
+      const pendingStones = computePendingWorkforceStones(save.beasts, save.workStations, save.lastBeastHarvestAt);
+      const yieldPerHr = computeWorkforceYieldPerHour(save.beasts, save.workStations);
+      const workBuffs = computeWorkforceBattleBonuses(save.beasts, save.workStations);
+      const buffParts: string[] = [];
+      if (workBuffs.maxHpFlat > 0) buffParts.push(`气血+${workBuffs.maxHpFlat}`);
+      if (workBuffs.speedPct > 0) buffParts.push(`移速+${Math.round(workBuffs.speedPct * 100)}%`);
+      if (workBuffs.orbitSpeedPct > 0) buffParts.push(`剑速+${Math.round(workBuffs.orbitSpeedPct * 100)}%`);
+      if (workBuffs.atkPct > 0) buffParts.push(`攻击+${Math.round(workBuffs.atkPct * 100)}%`);
+      if (workBuffs.bonusStartSwords > 0) buffParts.push(`开局+${workBuffs.bonusStartSwords}玄品剑`);
+
+      const beastStationMap = new Map<BeastId, WorkStationId>();
+      for (const st of WORK_STATIONS) {
+        const bid = save.workStations[st.id];
+        if (bid) beastStationMap.set(bid, st.id);
+      }
+
+      const beastsTabHtml = `
+        <div class="work-harvest-card">
+          <div>
+            <div style="font-size:13px; font-weight:900; color:var(--ink-main);">灵兽洞府产石 · ${yieldPerHr} 灵石/时</div>
+            <div style="font-size:10.5px; color:var(--jade); font-weight:700; margin-top:2px;">
+              ${buffParts.length > 0 ? `出战加持：${buffParts.join(' · ')}` : '战场打至半血自动葫芦收服，派驻即挂机产灵石'}
+            </div>
+          </div>
+          <button class="mini-btn" data-action="harvest-beasts" ${pendingStones <= 0 ? 'disabled' : ''}>
+            ${pendingStones > 0 ? `收取 +${pendingStones}` : '积累中'}
+          </button>
+        </div>
+
+        <div class="work-station-grid">
+          ${WORK_STATIONS.map((st) => {
+            const bid = save.workStations[st.id];
+            const owned = bid ? save.beasts[bid] : null;
+            const cfg = bid ? BEASTS[bid] : null;
+            return `
+              <div class="work-station-slot ${owned ? 'occupied' : ''}">
+                <div class="work-station-name">${st.name}</div>
+                ${
+                  owned && cfg
+                    ? `
+                      <img class="work-station-img" src="${getBeastPortraitUrl(cfg.id)}" alt="${cfg.name}" />
+                      <div class="work-station-beast">${owned.shiny ? '★' : ''}${cfg.name} ${owned.stars}★</div>
+                      <button class="work-unassign-btn" data-action="unassign-station" data-station="${st.id}">休息</button>
+                    `
+                    : `<div class="work-station-empty">空位<br/><span>下方派驻</span></div>`
+                }
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="section-heading" style="margin-top:10px;">山海灵兽录 · 战局收服自动升星</div>
+        <div class="item-list">
+          ${BEAST_LIST.map((b) => {
+            const owned = save.beasts[b.id];
+            const deployed = save.deployedBeastId === b.id;
+            const workingStation = beastStationMap.get(b.id);
+            return `
+              <div class="panel-item ${owned ? '' : 'beast-locked'}">
+                <div style="display:flex; gap:10px; align-items:center;">
+                  <div class="beast-portrait-box" style="border-color:${owned ? b.colorHex : 'rgba(120,140,130,0.3)'};">
+                    <img src="${getBeastPortraitUrl(b.id)}" alt="${b.name}" />
+                  </div>
+                  <div style="flex:1; min-width:0;">
+                    <div class="row-between">
+                      <strong style="font-size:13px; color:var(--ink-main);">
+                        ${owned?.shiny ? '<span style="color:#d68a00;">★闪光 </span>' : ''}${b.name}
+                        ${owned ? `<span style="font-size:11px; color:var(--gold-ink);">${'★'.repeat(owned.stars)}</span>` : ''}
+                      </strong>
+                      <span style="font-size:10px; color:var(--jade); font-weight:800;">${b.stonesPerHour}石/时</span>
+                    </div>
+                    <div style="font-size:10.5px; color:var(--ink-sub); margin-top:2px; line-height:1.35;">
+                      <strong>${b.skillName}：</strong>${b.skillDesc}
+                    </div>
+                    <div style="font-size:10px; color:var(--gold-ink); margin-top:2px;">${b.workBonusLabel}</div>
+                    ${
+                      owned
+                        ? `
+                          <div style="display:flex; gap:6px; margin-top:6px;">
+                            <button class="mini-btn ${deployed ? '' : 'secondary'}" style="padding:4px 9px; font-size:11px;" data-action="deploy-beast" data-id="${b.id}">
+                              ${deployed ? '随行出战中 ✓' : '设为随行'}
+                            </button>
+                            <button class="mini-btn ${workingStation ? '' : 'secondary'}" style="padding:4px 9px; font-size:11px;" data-action="work-beast" data-id="${b.id}">
+                              ${workingStation ? '打工中 ✓' : '派去打工'}
+                            </button>
+                          </div>
+                        `
+                        : `<div style="font-size:10px; color:var(--ink-muted); margin-top:4px;">未收服 · 战场遇野生灵兽打至半血自动葫芦收服</div>`
+                    }
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      const metaTabHtml = `
+        <div class="item-list">
+          ${META_UPGRADES.map((up) => {
+            const lv = save.metaUpgrades[up.id] ?? 0;
+            const maxed = lv >= up.maxLevel;
+            const cost = getMetaUpgradeCost(up, lv);
+            const pips = Array.from({ length: up.maxLevel }, (_, idx) =>
+              `<span class="level-pip ${idx < lv ? 'filled' : ''}"></span>`
+            ).join('');
+            return `
+              <div class="panel-item ${this.lastUpgradedId === up.id ? 'just-upgraded' : ''}">
+                <div class="row-between">
+                  <div style="min-width:0;">
+                    <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
+                    <div style="font-size:11px; color:var(--ink-sub); margin-top:2px;">每级 ${up.perLevelLabel}</div>
+                    <div class="level-pips">${pips}</div>
+                  </div>
+                  ${
+                    maxed
+                      ? `<span style="font-size:12px; color:var(--gold-ink); font-weight:800; white-space:nowrap;">已圆满</span>`
+                      : `<button class="mini-btn" data-action="buy-upgrade" data-id="${up.id}" ${save.spiritStones < cost ? 'disabled' : ''}>${cost} 灵石</button>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
       return `
         <div class="sheet-backdrop" data-action="close-modal">
           <div class="sheet-panel" data-stop-prop="1">
             <div class="sheet-handle"></div>
             <div class="panel-header">
               <div class="panel-title-group">
-                <h2 class="panel-title">洞府修炼</h2>
+                <h2 class="panel-title">洞府仙居</h2>
                 <span class="panel-balance"><span class="svg-ico" style="width:15px;height:15px;">${ICONS.spiritStone}</span>${save.spiritStones}</span>
               </div>
               <button class="close-btn" data-action="close-modal" aria-label="关闭"><span class="svg-ico" style="width:16px;height:16px;">${ICONS.close}</span></button>
             </div>
+            <div class="tab-bar cols-2">
+              <button class="tab-btn ${this.caveTab === 'beasts' ? 'active' : ''}" data-action="cave-tab" data-tab="beasts">
+                灵兽打工${pendingStones >= 5 ? ` (+${pendingStones})` : ''}
+              </button>
+              <button class="tab-btn ${this.caveTab === 'meta' ? 'active' : ''}" data-action="cave-tab" data-tab="meta">功法修炼</button>
+            </div>
             <div class="sheet-scroll">
-              <div class="item-list">
-                ${META_UPGRADES.map((up) => {
-                  const lv = save.metaUpgrades[up.id] ?? 0;
-                  const maxed = lv >= up.maxLevel;
-                  const cost = getMetaUpgradeCost(up, lv);
-                  const pips = Array.from({ length: up.maxLevel }, (_, idx) =>
-                    `<span class="level-pip ${idx < lv ? 'filled' : ''}"></span>`
-                  ).join('');
-                  return `
-                    <div class="panel-item ${this.lastUpgradedId === up.id ? 'just-upgraded' : ''}">
-                      <div class="row-between">
-                        <div style="min-width:0;">
-                          <div style="font-weight:800; font-size:14px; color:var(--ink-main);">${up.name} <span style="font-size:11px; color:var(--jade); font-weight:700;">Lv.${lv}/${up.maxLevel}</span></div>
-                          <div style="font-size:11px; color:var(--ink-sub); margin-top:2px;">每级 ${up.perLevelLabel}</div>
-                          <div class="level-pips">${pips}</div>
-                        </div>
-                        ${
-                          maxed
-                            ? `<span style="font-size:12px; color:var(--gold-ink); font-weight:800; white-space:nowrap;">已圆满</span>`
-                            : `<button class="mini-btn" data-action="buy-upgrade" data-id="${up.id}" ${save.spiritStones < cost ? 'disabled' : ''}>${cost} 灵石</button>`
-                        }
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
+              ${this.caveTab === 'beasts' ? beastsTabHtml : metaTabHtml}
             </div>
           </div>
         </div>
@@ -1537,6 +1738,8 @@ export class UIManager {
             soundEngine.playUiClick();
             this.clearFtueHint();
             gameBridge.emit('quitMatch');
+            this.latestMerchant = null;
+            this.latestBreakthrough = null;
             this.screen = 'home';
             this.modal = 'none';
             this.render();
@@ -1553,6 +1756,71 @@ export class UIManager {
             soundEngine.playUiClick();
             gameBridge.emit('rerollBreakthrough');
             break;
+          case 'merchant-buy':
+            if (el.dataset.id) {
+              soundEngine.playUiClick();
+              gameBridge.emit('merchantBuy', el.dataset.id);
+            }
+            break;
+          case 'merchant-close':
+            soundEngine.playUiClick();
+            this.modal = 'none';
+            this.latestMerchant = null;
+            this.render();
+            gameBridge.emit('merchantClose');
+            break;
+          case 'cave-tab':
+            soundEngine.playUiClick();
+            this.caveTab = el.dataset.tab === 'meta' ? 'meta' : 'beasts';
+            this.render();
+            break;
+          case 'harvest-beasts': {
+            const gained = saveManager.harvestWorkforceStones();
+            if (gained > 0) {
+              soundEngine.playSynthesis();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'deploy-beast': {
+            const bid = el.dataset.id as BeastId | undefined;
+            if (bid) {
+              soundEngine.playUiClick();
+              const cur = saveManager.get().deployedBeastId;
+              saveManager.deployBeast(cur === bid ? null : bid);
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'work-beast': {
+            const bid = el.dataset.id as BeastId | undefined;
+            if (bid) {
+              soundEngine.playUiClick();
+              const stMap = saveManager.get().workStations;
+              const existingStation = WORK_STATIONS.find((s) => stMap[s.id] === bid)?.id;
+              if (existingStation) {
+                saveManager.assignWorkStation(existingStation, null);
+              } else {
+                const emptySt = WORK_STATIONS.find((s) => !stMap[s.id])?.id ?? 'mine';
+                saveManager.assignWorkStation(emptySt, bid);
+              }
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'unassign-station': {
+            const st = el.dataset.station as WorkStationId | undefined;
+            if (st) {
+              soundEngine.playUiClick();
+              saveManager.assignWorkStation(st, null);
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
           case 'toggle-quick-audio': {
             const s = saveManager.get().settings;
             const turnOn = !(s.musicEnabled || s.soundEnabled || s.voiceEnabled);
@@ -1703,7 +1971,13 @@ export class UIManager {
       const chipSig =
         snap.activeSynergies.map((s) => `${s.id}:${s.awakened ? 2 : 1}`).join(',') +
         '|' +
-        snap.activeBuffs.map((b) => b.label).join(',');
+        snap.activeBuffs.map((b) => b.label).join(',') +
+        '|' +
+        snap.soulCoins +
+        '|' +
+        snap.squadBeasts.length +
+        '|' +
+        snap.ownedRelics.map((x) => x.id).join(',');
       if (chipSig !== this.lastChipSignature) {
         this.lastChipSignature = chipSig;
         const synHtml = snap.activeSynergies
@@ -1718,7 +1992,15 @@ export class UIManager {
         const buffHtml = snap.activeBuffs
           .map((b) => `<span class="hud-mini-chip" style="color:${b.color};">${b.label}</span>`)
           .join('');
-        r.statusChips.innerHTML = buffHtml + synHtml;
+        const metaChips =
+          (snap.soulCoins > 0 ? `<span class="hud-mini-chip" style="color:#ffe478;">魂 ${snap.soulCoins}</span>` : '') +
+          (snap.squadBeasts.length > 0
+            ? `<span class="hud-mini-chip" style="color:#7ef7d4;">灵兽×${snap.squadBeasts.length}</span>`
+            : '') +
+          snap.ownedRelics
+            .map((rel) => `<span class="hud-mini-chip" style="color:${rel.color};">${rel.name}</span>`)
+            .join('');
+        r.statusChips.innerHTML = buffHtml + synHtml + metaChips;
       }
     }
 
@@ -1952,6 +2234,12 @@ export class UIManager {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      } else if (lm.kind === 'merchant') {
+        ctx.fillStyle = '#ff9d3b';
+        ctx.strokeStyle = '#fff0b3';
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(lx - 4.5, ly - 4.5, 9, 9);
+        ctx.strokeRect(lx - 4.5, ly - 4.5, 9, 9);
       } else if (lm.kind === 'chest') {
         ctx.fillStyle = '#ffd84d';
         ctx.strokeStyle = '#6e3a00';
@@ -1986,6 +2274,22 @@ export class UIManager {
       ctx.beginPath();
       ctx.arc(rx, ry, 8.2, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Wild Spirit Beasts roaming the arena (bright glowing cyan/gold dots!)
+    if (mm.wildBeasts) {
+      for (let i = 0; i < mm.wildBeasts.length; i++) {
+        const wb = mm.wildBeasts[i];
+        const bx = cx + wb.x * scale;
+        const by = cy + wb.y * scale;
+        ctx.fillStyle = wb.color;
+        ctx.strokeStyle = wb.shiny ? '#ffffff' : '#0b2b1e';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(bx, by, wb.shiny ? 4.4 : 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // Enemies color-coded by relative threat

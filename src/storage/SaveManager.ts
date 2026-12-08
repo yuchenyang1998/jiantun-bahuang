@@ -1,14 +1,18 @@
+import { BEASTS, computePendingWorkforceStones } from '../config/beasts';
 import { ACHIEVEMENTS, DIFFICULTIES, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import type {
   AchievementConfig,
+  BeastId,
   CloudMeta,
   DifficultyId,
   GameModeId,
   MetaUpgradeConfig,
+  OwnedBeast,
   PlayerSettings,
   QualityTier,
   SaveData,
   SwordElement,
+  WorkStationId,
 } from '../types';
 
 const STORAGE_KEY = 'jiantun_bahuang_save_v1';
@@ -68,6 +72,14 @@ export function createDefaultSave(): SaveData {
     cloud: {
       syncCode: generateSyncCode(),
     },
+    beasts: {},
+    deployedBeastId: null,
+    workStations: {
+      mine: null,
+      furnace: null,
+      forge: null,
+    },
+    lastBeastHarvestAt: Date.now(),
   };
 }
 
@@ -88,6 +100,22 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
       ? parsed.selectedDifficulty
       : fallback.selectedDifficulty;
 
+  const rawBeasts = parsed.beasts && typeof parsed.beasts === 'object' ? parsed.beasts : {};
+  const cleanBeasts: Partial<Record<BeastId, OwnedBeast>> = {};
+  for (const key of Object.keys(rawBeasts) as BeastId[]) {
+    if (!(key in BEASTS)) continue;
+    const item = rawBeasts[key];
+    if (!item || typeof item !== 'object') continue;
+    const count = Math.max(1, Math.floor(Number(item.count) || 1));
+    const stars = Math.min(5, Math.max(1, Math.floor(Number(item.stars) || 1)));
+    cleanBeasts[key] = { id: key, count, stars, shiny: Boolean(item.shiny) };
+  }
+  const deployedBeastId =
+    parsed.deployedBeastId && cleanBeasts[parsed.deployedBeastId] ? parsed.deployedBeastId : null;
+  const rawStations = parsed.workStations ?? fallback.workStations;
+  const cleanStation = (bid: BeastId | null | undefined): BeastId | null =>
+    bid && cleanBeasts[bid] ? bid : null;
+
   return {
     ...fallback,
     ...parsed,
@@ -105,6 +133,17 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
       alias: parsed.cloud?.alias,
       lastSyncedAt: parsed.cloud?.lastSyncedAt,
     },
+    beasts: cleanBeasts,
+    deployedBeastId,
+    workStations: {
+      mine: cleanStation(rawStations.mine),
+      furnace: cleanStation(rawStations.furnace),
+      forge: cleanStation(rawStations.forge),
+    },
+    lastBeastHarvestAt:
+      typeof parsed.lastBeastHarvestAt === 'number' && Number.isFinite(parsed.lastBeastHarvestAt) && parsed.lastBeastHarvestAt > 0
+        ? parsed.lastBeastHarvestAt
+        : fallback.lastBeastHarvestAt,
     unlockedCharacters,
     discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
     discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
@@ -287,6 +326,84 @@ class SaveManagerImpl {
     this.data.spiritStones += earnedStones;
     this.save();
     return { earnedStones, newAchievements: newlyUnlocked, isNewRecord };
+  }
+
+  public captureBeast(
+    id: BeastId,
+    shiny: boolean
+  ): { isNew: boolean; starsUp: boolean; beast: OwnedBeast } {
+    const existing = this.data.beasts[id];
+    let isNew = false;
+    let starsUp = false;
+    if (!existing) {
+      isNew = true;
+      this.data.beasts[id] = { id, count: 1, stars: 1, shiny };
+      if (!this.data.deployedBeastId) {
+        this.data.deployedBeastId = id;
+      }
+      // Auto-assign newly captured beast to first empty Cave Abode workstation!
+      const order: WorkStationId[] = ['mine', 'furnace', 'forge'];
+      const hadAnyWorker = order.some((st) => Boolean(this.data.workStations[st]));
+      for (const st of order) {
+        if (!this.data.workStations[st]) {
+          if (hadAnyWorker) {
+            this.harvestWorkforceStones();
+          } else {
+            this.data.lastBeastHarvestAt = Date.now();
+          }
+          this.data.workStations[st] = id;
+          break;
+        }
+      }
+    } else {
+      existing.count += 1;
+      if (shiny) existing.shiny = true;
+      const nextStars = Math.min(5, 1 + Math.floor(Math.log2(existing.count)));
+      if (nextStars > existing.stars) {
+        existing.stars = nextStars;
+        starsUp = true;
+      }
+    }
+    this.save();
+    return { isNew, starsUp, beast: this.data.beasts[id]! };
+  }
+
+  public deployBeast(id: BeastId | null): void {
+    if (id !== null && !this.data.beasts[id]) return;
+    this.data.deployedBeastId = id;
+    this.save();
+  }
+
+  public assignWorkStation(station: WorkStationId, beastId: BeastId | null): void {
+    if (beastId !== null && !this.data.beasts[beastId]) return;
+    // Harvest any accrued idle stones before changing stations
+    this.harvestWorkforceStones();
+    // Ensure a beast only works one station at a time
+    if (beastId !== null) {
+      const stations: WorkStationId[] = ['mine', 'furnace', 'forge'];
+      for (const s of stations) {
+        if (this.data.workStations[s] === beastId) {
+          this.data.workStations[s] = null;
+        }
+      }
+    }
+    this.data.workStations[station] = beastId;
+    this.data.lastBeastHarvestAt = Date.now();
+    this.save();
+  }
+
+  public harvestWorkforceStones(): number {
+    const pending = computePendingWorkforceStones(
+      this.data.beasts,
+      this.data.workStations,
+      this.data.lastBeastHarvestAt
+    );
+    if (pending > 0) {
+      this.data.spiritStones += pending;
+      this.data.lastBeastHarvestAt = Date.now();
+      this.save();
+    }
+    return pending;
   }
 
   public resetAll(): void {
