@@ -497,6 +497,12 @@ export interface HudSnapshot {
   soulCoins: number;
   ownedRelics: Array<{ id: RelicId; name: string; color: string; desc: string }>;
   squadBeasts: Array<{ id: BeastId; name: string; color: string; shiny: boolean }>;
+  qualityBreakdown: number[];
+  matchStats: {
+    perfectDodges: number;
+    critHits: number;
+    maxStreak: number;
+  };
   minimap: MinimapSnapshot;
 }
 
@@ -521,4 +527,7 @@ export interface MatchSummary {
   capturedBeasts?: Array<{ id: BeastId; name: string; shiny: boolean }>;
   completedBounties?: DailyBountyConfig[];
   rankPromotedTo?: string;
+  perfectDodges?: number;
+  critHits?: number;
+  maxStreak?: number;
 }

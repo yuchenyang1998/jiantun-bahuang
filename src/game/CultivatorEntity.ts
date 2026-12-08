@@ -139,6 +139,7 @@ export class CultivatorEntity implements CombatantView {
 
   // Phaser display objects
   private readonly scene: Phaser.Scene;
+  private readonly groundShadow: Phaser.GameObjects.Ellipse;
   private readonly bodySprite: Phaser.GameObjects.Image;
   private readonly auraSprite: Phaser.GameObjects.Image;
   private readonly vortexSprite: Phaser.GameObjects.Image;
@@ -154,6 +155,10 @@ export class CultivatorEntity implements CombatantView {
   private readonly swordSpawnPop = new Map<number, number>();
   private walkPhase = Math.random() * Math.PI * 2;
   private dashGhostTimer = 0;
+  private stepDustTimer = 0;
+  private castBounceTimer = 0;
+  private hitSquashTimer = 0;
+  private particleScale = 1;
   private ambientFxTimer = 0;
   private swordTrailTimer = 0;
   private readonly baseBodyScale: number;
@@ -247,6 +252,11 @@ export class CultivatorEntity implements CombatantView {
       .setStrokeStyle(3.5, 0xffc83b, 0.92)
       .setDepth(15)
       .setVisible(false);
+
+    // Grounded dynamic contact shadow (stays anchored to turf & scales inversely as hero hops/levitates!)
+    this.groundShadow = scene.add
+      .ellipse(this.x, this.y + 24, this.isBoss ? 68 : 48, this.isBoss ? 22 : 16, 0x0b2416, 0.42)
+      .setDepth(6);
 
     // 2.5D upright Wulin hero avatar (high-res painted Guoman sprite)
     const texKey = init.character
@@ -631,6 +641,7 @@ export class CultivatorEntity implements CombatantView {
     if (!this.alive || this.burstCd > 0) return false;
     const baseDur = this.character?.burstDurationSec ?? 2.8;
     this.burstTimer = baseDur * this.burstDurationMult;
+    this.castBounceTimer = 0.42;
     this.burstCd = Math.max(3.5, this.burstBaseCd * (this.character?.burstCooldownMult ?? 1) * this.burstCdMult);
     this.formation.recomputeLayout(this.getStatModifiers().radiusMult);
     this.formation.recomputeMetrics(this.getStatModifiers().radiusMult);
@@ -640,6 +651,7 @@ export class CultivatorEntity implements CombatantView {
   public triggerShield(): boolean {
     if (!this.alive || this.shieldCd > 0) return false;
     this.shieldTimer = 3.2;
+    this.castBounceTimer = 0.24;
     this.shieldMaxHp = Math.round(this.maxHp * 0.45);
     this.shieldHp = this.shieldMaxHp;
     this.shieldCd = this.shieldBaseCd * this.guardCdMult;
@@ -780,28 +792,70 @@ export class CultivatorEntity implements CombatantView {
   }
 
   private updateVisuals(dt: number): void {
-    // 2.5D upright Wulin hero animation: lively running bounce + elastic squash/stretch + lean + flip
+    if (this.castBounceTimer > 0) this.castBounceTimer = Math.max(0, this.castBounceTimer - dt);
+    if (this.hitSquashTimer > 0) this.hitSquashTimer = Math.max(0, this.hitSquashTimer - dt);
+
+    // 2.5D upright Wulin hero animation: lively running bounce + levitation cast arc + elastic hit squash + grounded shadow
     const speed = Math.hypot(this.vx, this.vy);
     const moving = speed > 14 || this.dashTimer > 0;
-    this.walkPhase += dt * (moving ? 14 : 3.2);
+    this.walkPhase += dt * (moving ? 14.5 : 3.2);
     const stepWave = Math.sin(this.walkPhase);
-    const bobY = moving ? -Math.abs(stepWave) * 5.6 : stepWave * 1.8;
-    const tilt = moving ? stepWave * 0.095 : 0;
-    const squash = moving ? Math.abs(stepWave) * 0.045 : stepWave * 0.015;
+    const castArc = this.castBounceTimer > 0 ? Math.sin((this.castBounceTimer / 0.42) * Math.PI) : 0;
+    const levitateY = this.burstTimer > 0 ? -7 - Math.sin(this.walkPhase * 0.5) * 3 : 0;
+    const bobY = (moving ? -Math.abs(stepWave) * 6.4 : stepWave * 1.9) - castArc * 14 + levitateY;
+    const tilt = moving ? stepWave * 0.11 : Math.sin(this.walkPhase * 0.5) * 0.025;
+    const squash = moving ? Math.abs(stepWave) * 0.055 : stepWave * 0.018;
+    const hitSquash = this.hitSquashTimer > 0 ? Math.sin((this.hitSquashTimer / 0.14) * Math.PI) * 0.15 : 0;
 
     const isDemonMode = this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy';
-    const demonScale = isDemonMode ? 1.24 : this.burstTimer > 0 ? 1.07 : 1;
+    const demonScale = (isDemonMode ? 1.24 : this.burstTimer > 0 ? 1.07 : 1) * (1 + castArc * 0.11);
+
+    // Dynamic grounded shadow shrinks & softens as cultivator jumps/levitates off turf
+    const airLift = Math.max(0, -bobY);
+    const shadowScale = Math.max(0.58, 1 - airLift * 0.016) * (isDemonMode ? 1.22 : 1);
+    this.groundShadow
+      .setPosition(this.x, this.y + (this.isBoss ? 28 : 22))
+      .setScale(shadowScale, shadowScale * 0.92)
+      .setAlpha(Math.max(0.2, 0.44 - airLift * 0.01));
 
     this.bodySprite.setPosition(this.x, this.y - 8 + bobY);
     this.bodySprite.rotation = Phaser.Math.Linear(this.bodySprite.rotation, tilt, dt * 14);
     this.bodySprite.setScale(
-      this.baseBodyScale * demonScale * (1 - squash * 0.65),
-      this.baseBodyScale * demonScale * (1 + squash)
+      this.baseBodyScale * demonScale * (1 - squash * 0.65 + hitSquash),
+      this.baseBodyScale * demonScale * (1 + squash - hitSquash * 0.72)
     );
     if (this.vx < -10) {
       this.bodySprite.setFlipX(true);
     } else if (this.vx > 10) {
       this.bodySprite.setFlipX(false);
+    }
+
+    // Light-footstep Qinggong dust wisps when running fast or dashing!
+    if (moving && (this.isPlayer || this.isBoss) && this.particleScale > 0.35) {
+      this.stepDustTimer -= dt;
+      if (this.stepDustTimer <= 0) {
+        this.stepDustTimer = (this.dashTimer > 0 ? 0.06 : 0.15) / Math.max(0.5, this.particleScale);
+        const dust = this.scene.add
+          .ellipse(
+            this.x + (Math.random() - 0.5) * 14,
+            this.y + (this.isBoss ? 24 : 18) + (Math.random() - 0.5) * 6,
+            this.dashTimer > 0 ? 18 : 11,
+            this.dashTimer > 0 ? 8 : 5,
+            this.dashTimer > 0 ? (this.character?.primaryInt ?? 0x8ef7ec) : 0xeef5dd,
+            this.dashTimer > 0 ? 0.55 : 0.34
+          )
+          .setDepth(7);
+        this.scene.tweens.add({
+          targets: dust,
+          scaleX: 2.1,
+          scaleY: 1.7,
+          alpha: 0,
+          duration: 240,
+          onComplete: () => dust.destroy(),
+        });
+      }
+    } else {
+      this.stepDustTimer = 0;
     }
 
     // Spawn translucent dash, demon-burst, or wind-boost afterimages!
@@ -848,11 +902,11 @@ export class CultivatorEntity implements CombatantView {
       this.bodySprite.clearTint();
     }
 
-    // Persistent Hero Ambient Aura Particles (gives every hero distinct visual presence!)
-    if (this.isPlayer || this.isBoss) {
+    // Persistent Hero Ambient Aura Particles (adaptive rate by PerfMonitor quality!)
+    if ((this.isPlayer || this.isBoss) && this.particleScale >= 0.45) {
       this.ambientFxTimer -= dt;
       if (this.ambientFxTimer <= 0) {
-        this.ambientFxTimer = this.burstTimer > 0 ? 0.075 : 0.19;
+        this.ambientFxTimer = (this.burstTimer > 0 ? 0.075 : 0.19) / this.particleScale;
         const ang = Math.random() * Math.PI * 2;
         const r = 14 + Math.random() * (isDemonMode ? 38 : 26);
         const px = this.x + Math.cos(ang) * r;
@@ -1116,14 +1170,20 @@ export class CultivatorEntity implements CombatantView {
 
   public triggerHitFlash(): void {
     this.hitFlashTimer = 0.11;
+    this.hitSquashTimer = 0.14;
   }
 
   public setMaxVisualSwords(cap: number): void {
     this.maxVisualSwords = cap;
   }
 
+  public setParticleScale(scale: number): void {
+    this.particleScale = Math.max(0.25, Math.min(1, scale));
+  }
+
   public destroy(): void {
     this.alive = false;
+    this.groundShadow.destroy();
     this.bodySprite.destroy();
     this.auraSprite.destroy();
     this.vortexSprite.destroy();

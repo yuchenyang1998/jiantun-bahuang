@@ -48,12 +48,21 @@ export interface KillstreakEventPayload {
   accent: string;
 }
 
+export interface KillFeedEventPayload {
+  killer: string;
+  victim: string;
+  killerIsPlayer: boolean;
+  victimIsBoss: boolean;
+  isRelicTransfer?: boolean;
+}
+
 type ListenerMap = {
   hud: (snapshot: HudSnapshot) => void;
   breakthrough: (payload: BreakthroughEventPayload) => void;
   merchantOpen: (payload: MerchantEventPayload) => void;
   toast: (payload: ToastEventPayload) => void;
   killstreak: (payload: KillstreakEventPayload) => void;
+  killFeed: (payload: KillFeedEventPayload) => void;
   matchEnd: (summary: MatchSummary) => void;
   pausedChanged: (paused: boolean) => void;
   startMatch: (payload: StartMatchPayload) => void;

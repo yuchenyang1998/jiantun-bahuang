@@ -42,6 +42,7 @@ import { SWORD_TYPE_LIST, SWORD_TYPES } from '../config/swordTypes';
 import {
   gameBridge,
   type BreakthroughEventPayload,
+  type KillFeedEventPayload,
   type KillstreakEventPayload,
   type MerchantEventPayload,
   type ToastEventPayload,
@@ -115,6 +116,8 @@ export class UIManager {
   private streakClearTimer: number | null = null;
   private toasts: Array<{ id: number; payload: ToastEventPayload }> = [];
   private nextToastId = 1;
+  private killFeed: Array<{ id: number; payload: KillFeedEventPayload }> = [];
+  private nextKillFeedId = 1;
 
   // Cached battle HUD DOM elements for 60fps-friendly incremental updates
   private hudRefs: {
@@ -138,6 +141,7 @@ export class UIManager {
     dangerOverlay: HTMLElement;
     lowHpOverlay: HTMLElement;
     toastStack: HTMLElement;
+    killFeedSlot: HTMLElement | null;
     streakSlot: HTMLElement | null;
     statusChips: HTMLElement | null;
     dashBtn: HTMLButtonElement;
@@ -212,6 +216,18 @@ export class UIManager {
       }
     });
 
+    gameBridge.on('killFeed', (payload) => {
+      if (this.screen !== 'battle') return;
+      const id = this.nextKillFeedId++;
+      this.killFeed.push({ id, payload });
+      if (this.killFeed.length > 2) this.killFeed.shift();
+      this.renderKillFeed();
+      window.setTimeout(() => {
+        this.killFeed = this.killFeed.filter((item) => item.id !== id);
+        this.renderKillFeed();
+      }, 2800);
+    });
+
     gameBridge.on('pausedChanged', (paused) => {
       if (this.screen === 'battle' && this.modal !== 'breakthrough' && this.modal !== 'leaderboard' && this.modal !== 'merchant') {
         this.modal = paused ? 'pause' : 'none';
@@ -224,6 +240,7 @@ export class UIManager {
       this.latestSummary = summary;
       this.latestMerchant = null;
       this.latestBreakthrough = null;
+      this.killFeed = [];
       this.reportCopied = false;
       this.screen = 'result';
       this.modal = 'none';
@@ -255,6 +272,7 @@ export class UIManager {
     this.prevShieldCooling = false;
     this.lastChipSignature = '';
     this.toasts = [];
+    this.killFeed = [];
     const totalGames = save.records.survival.gamesPlayed + save.records.endless.gamesPlayed;
     this.showFtueHint = totalGames === 0;
     this.render();
@@ -315,6 +333,7 @@ export class UIManager {
       this.animateResultCounters();
     }
     this.renderToasts();
+    this.renderKillFeed();
   }
 
   private animateResultCounters(): void {
@@ -618,6 +637,7 @@ export class UIManager {
               data-action="open-leaderboard"
               aria-label="查看场内实时总榜"
             ></button>
+            <div id="hud-killfeed" class="hud-killfeed"></div>
           </div>
         </div>
 
@@ -733,6 +753,16 @@ export class UIManager {
               <div class="val">${this.formatTime(r.survivalSec)}</div>
             </div>
           </div>
+
+          ${(() => {
+            const badges: string[] = [];
+            if ((r.perfectDodges ?? 0) > 0) badges.push(`⚡完美闪避 ×${r.perfectDodges}`);
+            if ((r.critHits ?? 0) > 0) badges.push(`💥会心暴击 ×${r.critHits}`);
+            if ((r.maxStreak ?? 0) >= 2) badges.push(`🔥巅峰连斩 ×${r.maxStreak}`);
+            return badges.length > 0
+              ? `<div class="result-highlights-row">${badges.map((b) => `<span class="result-hl-pill">${b}</span>`).join('')}</div>`
+              : '';
+          })()}
 
           <div class="panel-item" style="margin-bottom:14px; border-color:var(--border-gold);">
             <div class="row-between">
@@ -1770,15 +1800,34 @@ export class UIManager {
             const syns = this.latestHud?.activeSynergies ?? [];
             const relics = this.latestHud?.ownedRelics ?? [];
             const beasts = this.latestHud?.squadBeasts ?? [];
+            const qBreak = this.latestHud?.qualityBreakdown ?? [];
+            const mStats = this.latestHud?.matchStats;
             const eqArts = save.equippedArtifacts
               .map((aid) => ({ cfg: ARTIFACTS[aid], lv: save.artifacts[aid] ?? 0 }))
               .filter((x) => x.lv > 0);
+            const qStrip = QUALITIES.map((q) => {
+              const cnt = qBreak[q.tier] ?? 0;
+              if (cnt <= 0) return '';
+              return `<span class="pause-q-pill" style="border-color:${q.colorHex};">${q.name[0]}×${cnt}</span>`;
+            })
+              .filter(Boolean)
+              .join('');
             return `
               <div class="pause-kit-card">
                 <div class="row-between" style="margin-bottom:6px;">
                   <strong style="font-size:13px; color:var(--ink-main);">${curHero.name} · 技能与流派</strong>
                   <span style="font-size:10px; color:var(--jade); font-weight:800;">${curHero.roleTag}</span>
                 </div>
+                ${qStrip ? `<div class="pause-quality-strip">${qStrip}</div>` : ''}
+                ${
+                  mStats && (mStats.perfectDodges > 0 || mStats.critHits > 0 || mStats.maxStreak >= 2)
+                    ? `<div class="pause-kit-syns" style="margin-top:4px; margin-bottom:4px;">本局操作：${
+                        mStats.perfectDodges > 0 ? `⚡完美闪避×${mStats.perfectDodges} ` : ''
+                      }${mStats.critHits > 0 ? `💥暴击×${mStats.critHits} ` : ''}${
+                        mStats.maxStreak >= 2 ? `🔥最高连斩×${mStats.maxStreak}` : ''
+                      }</div>`
+                    : ''
+                }
                 <div class="pause-kit-line"><span>被动</span>${curHero.passiveTitle}：${curHero.passiveDesc}</div>
                 <div class="pause-kit-line"><span>大招</span><strong>${curHero.ultimateName}</strong>：${curHero.ultimateDesc}</div>
                 <div class="pause-kit-line"><span>护盾</span><strong>${curHero.shieldName}</strong>：获得 45% 最大生命护盾条并震退近敌${curHero.signatureId === 'frost_nova' ? '，附带寒霜减速 2.6秒' : curHero.signatureId === 'taiji_mirror' ? '，期间反伤 65%' : ''}</div>
@@ -2511,6 +2560,7 @@ export class UIManager {
           dangerOverlay: q('hud-danger')!,
           lowHpOverlay: q('hud-lowhp')!,
           toastStack: q('hud-toasts')!,
+          killFeedSlot: q('hud-killfeed'),
           streakSlot: q('hud-killstreak'),
           statusChips: q('hud-status-chips'),
           dashBtn: q<HTMLButtonElement>('btn-dash')!,
@@ -2991,6 +3041,19 @@ export class UIManager {
         </div>
       `
       )
+      .join('');
+  }
+
+  private renderKillFeed(): void {
+    const slot = this.hudRefs?.killFeedSlot;
+    if (!slot) return;
+    slot.innerHTML = this.killFeed
+      .map((item) => {
+        const p = item.payload;
+        const cls = p.victimIsBoss ? 'boss' : p.killerIsPlayer ? 'me' : '';
+        const icon = p.victimIsBoss ? '👹' : p.isRelicTransfer ? '★' : '⚔';
+        return `<div class="killfeed-item ${cls}"><span>${icon}</span><b>${escapeHtml(p.killer.slice(0, 4))}</b> 斩 <span>${escapeHtml(p.victim.slice(0, 4))}</span></div>`;
+      })
       .join('');
   }
 }

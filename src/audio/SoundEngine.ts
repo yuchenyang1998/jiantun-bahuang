@@ -899,6 +899,51 @@ class SoundEngineImpl {
     osc.stop(now + 0.06);
   }
 
+  /** Crisp high-harmonic jade-sword shimmer for Perfect Dodge! */
+  public playPerfectDodge(): void {
+    if (!this.sfxReady() || !this.ctx || !this.sfxGain || !this.canPlay('pdodge', 120)) return;
+    const now = this.ctx.currentTime;
+    const freqs = [1174.66, 1760, 2349.32];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.035;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f * 0.92, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14 - idx * 0.025, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      osc.connect(g).connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  /** Metallic ringing critical blade strike accent! */
+  public playCritHit(): void {
+    if (!this.sfxReady() || !this.ctx || !this.sfxGain || !this.canPlay('crit', 95)) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const overtone = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    overtone.type = 'sine';
+    osc.frequency.setValueAtTime(1480, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.11);
+    overtone.frequency.setValueAtTime(2960, now);
+    overtone.frequency.exponentialRampToValueAtTime(2200, now + 0.09);
+    g.gain.setValueAtTime(0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    osc.connect(g).connect(this.sfxGain);
+    overtone.connect(g);
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + 0.14);
+    overtone.stop(now + 0.14);
+  }
+
   public vibrate(pattern: number | number[]): void {
     if (!saveManager.get().settings.vibration) return;
     try {

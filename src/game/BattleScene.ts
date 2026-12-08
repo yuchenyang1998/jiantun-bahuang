@@ -87,6 +87,7 @@ interface CompanionBeast {
   x: number;
   y: number;
   cd: number;
+  lungeTimer: number;
   orbitOff: number;
   sprite: Phaser.GameObjects.Image;
   shinyRing?: Phaser.GameObjects.Arc;
@@ -227,6 +228,9 @@ export class BattleScene extends Phaser.Scene {
   private wanjianBeastFrenzyTimer = 0;
   private matchChestsOpened = 0;
   private matchMerchantBuys = 0;
+  private matchPerfectDodges = 0;
+  private matchCritHits = 0;
+  private matchMaxStreak = 0;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
   private lastBreakthroughIds: string[] = [];
@@ -975,6 +979,9 @@ export class BattleScene extends Phaser.Scene {
     this.wanjianBeastFrenzyTimer = 0;
     this.matchChestsOpened = 0;
     this.matchMerchantBuys = 0;
+    this.matchPerfectDodges = 0;
+    this.matchCritHits = 0;
+    this.matchMaxStreak = 0;
 
     const workBonuses = computeWorkforceBattleBonuses(save.beasts, save.workStations, save.workStationLevels);
 
@@ -1319,9 +1326,10 @@ export class BattleScene extends Phaser.Scene {
 
       // ⚡ 凌波微步 · 完美闪避: Refund 45% dash CD + micro-hitstop + 3 counter sword-qi waves!
       if (perfectDodge.triggered) {
+        this.matchPerfectDodges += 1;
         this.player.dashCd *= 0.55;
         this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
-        soundEngine.playSynthesis();
+        soundEngine.playPerfectDodge();
         this.spawnShockwave(this.player.x, this.player.y, 0xffe478, 2.2);
         this.spawnSparkBurst(this.player.x, this.player.y, 0x7ef7e0, 12);
         this.spawnDamageText(this.player.x, this.player.y - 38, '⚡完美闪避！冷却-45%', '#7ef7f0');
@@ -1715,11 +1723,13 @@ export class BattleScene extends Phaser.Scene {
     }
     this.perfMonitor.update(dt);
 
-    // Dynamically adjust visual sword caps when quality tier shifts
+    // Dynamically adjust visual sword caps & particle density when quality tier shifts
     const playerCap = this.perfMonitor.getMaxVisualSwords(true);
     const aiCap = this.perfMonitor.getMaxVisualSwords(false);
+    const pScaleNow = this.perfMonitor.getParticleScale();
     for (const c of this.cultivators) {
       c.setMaxVisualSwords(c.isPlayer ? playerCap : aiCap);
+      c.setParticleScale(pScaleNow);
     }
 
     // 1. Update safe zone (Survival mode) or endless waves (Endless mode)
@@ -1948,7 +1958,12 @@ export class BattleScene extends Phaser.Scene {
         }
       } else if (ev.type === 'bodyHit') {
         if (ev.involvesPlayer) {
-          soundEngine.playClash(1.4);
+          if (ev.isCrit && ev.color !== 0xff4d6d) {
+            this.matchCritHits += 1;
+            soundEngine.playCritHit();
+          } else {
+            soundEngine.playClash(1.4);
+          }
           this.cameras.main.shake(80, 0.003);
         }
         // 玄龟反甲壳 relic (45%) & 白无瑕 太极护盾 (65%) damage reflection!
@@ -2112,12 +2127,20 @@ export class BattleScene extends Phaser.Scene {
 
     if (killer && killer.alive) {
       killer.onKillEnemy(this.finalShowdownActive);
+      gameBridge.emit('killFeed', {
+        killer: killer.isPlayer ? '你' : killer.name,
+        victim: victim.isPlayer ? '你' : victim.name,
+        killerIsPlayer: killer.isPlayer,
+        victimIsBoss: victim.isBoss,
+        isRelicTransfer: hadRelic,
+      });
       if (killer.isPlayer) {
         this.hitstopTimer = victim.isBoss ? 0.075 : 0.045;
         if (victim.isBoss) {
           this.spawnShockwave(victim.x, victim.y, 0xffe46b, 4.0);
         }
         this.killStreak += 1;
+        this.matchMaxStreak = Math.max(this.matchMaxStreak, this.killStreak);
         this.killStreakTimer = 12;
 
         // Earn Soul Coins (战功灵魄) for Wandering Merchant (+ 招财金蟾 bonus!)
@@ -3724,6 +3747,7 @@ export class BattleScene extends Phaser.Scene {
       x: this.player.x,
       y: this.player.y,
       cd: 1.2 + this.squadBeasts.length * 0.5,
+      lungeTimer: 0,
       orbitOff: this.squadBeasts.length * 1.15 - 1.15,
       sprite,
       shinyRing,
@@ -3752,10 +3776,14 @@ export class BattleScene extends Phaser.Scene {
       const targetY = p.y + Math.sin(followAngle) * followDist;
       cb.x = Phaser.Math.Linear(cb.x, targetX, Math.min(1, dt * 6.5));
       cb.y = Phaser.Math.Linear(cb.y, targetY, Math.min(1, dt * 6.5));
+      if (cb.lungeTimer > 0) cb.lungeTimer = Math.max(0, cb.lungeTimer - dt);
       const hop = Math.sin(this.elapsedSec * 7 + i * 2) * 4;
-      cb.sprite.setPosition(cb.x, cb.y + hop);
+      const lungeWave = cb.lungeTimer > 0 ? Math.sin((cb.lungeTimer / 0.28) * Math.PI) : 0;
+      const baseScale = cb.shiny ? 0.5 : 0.44;
+      cb.sprite.setPosition(cb.x, cb.y + hop - lungeWave * 10);
+      cb.sprite.setScale(baseScale * (1 + lungeWave * 0.24));
       cb.sprite.setFlipX(targetX < cb.x);
-      cb.shinyRing?.setPosition(cb.x, cb.y + hop);
+      cb.shinyRing?.setPosition(cb.x, cb.y + hop - lungeWave * 6);
 
       cb.cd -= dt;
       if (cb.cd > 0) continue;
@@ -3765,6 +3793,7 @@ export class BattleScene extends Phaser.Scene {
 
       if (cb.beastId === 'jade_turtle') {
         cb.cd = cfg.skillCooldown * bellCdMult;
+        cb.lungeTimer = 0.28;
         const healAmt = Math.round(p.maxHp * 0.08 * starMult);
         p.healHp(healAmt);
         const shieldAdd = Math.round(p.maxHp * 0.12);
@@ -3777,6 +3806,7 @@ export class BattleScene extends Phaser.Scene {
       }
       if (cb.beastId === 'jade_deer') {
         cb.cd = cfg.skillCooldown * bellCdMult;
+        cb.lungeTimer = 0.28;
         const healAmt = Math.round(p.maxHp * 0.1 * starMult);
         p.healHp(healAmt);
         p.windBoostTimer = Math.max(p.windBoostTimer, 2.2);
@@ -3795,6 +3825,7 @@ export class BattleScene extends Phaser.Scene {
       }
 
       cb.cd = cfg.skillCooldown * bellCdMult;
+      cb.lungeTimer = 0.28;
       const target = enemies[0];
       if (cb.beastId === 'frost_fox') {
         target.applyChill(2.2);
@@ -4761,6 +4792,18 @@ export class BattleScene extends Phaser.Scene {
         color: BEASTS[cb.beastId].colorHex,
         shiny: cb.shiny,
       })),
+      qualityBreakdown: (() => {
+        const arr = [0, 0, 0, 0, 0, 0, 0];
+        for (const s of this.player!.formation.swords) {
+          arr[s.quality] = (arr[s.quality] ?? 0) + Math.max(1, s.stack);
+        }
+        return arr;
+      })(),
+      matchStats: {
+        perfectDodges: this.matchPerfectDodges,
+        critHits: this.matchCritHits,
+        maxStreak: this.matchMaxStreak,
+      },
       minimap: {
         mapRadius: this.mapRadius,
         playerX: this.player.x,
@@ -4895,6 +4938,9 @@ export class BattleScene extends Phaser.Scene {
       capturedBeasts: [...this.capturedThisMatch],
       completedBounties,
       rankPromotedTo,
+      perfectDodges: this.matchPerfectDodges,
+      critHits: this.matchCritHits,
+      maxStreak: this.matchMaxStreak,
     };
 
     gameBridge.emit('matchEnd', summary);
