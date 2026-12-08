@@ -183,8 +183,15 @@ export class VirtualJoystick {
   }
 
   public syncZoom(): void {
-    if (this.root.visible) {
-      this.syncRootTransform();
+    if (!this.root.visible) return;
+    const { cx, cy } = this.syncRootTransform();
+    if (!this.active && saveManager.get().settings.joystickMode === 'fixed') {
+      const anchor = this.getFixedAnchor();
+      const ox = anchor.x - cx;
+      const oy = anchor.y - cy;
+      this.baseOuter.setPosition(ox, oy);
+      this.baseInner.setPosition(ox, oy);
+      this.thumb.setPosition(ox, oy);
     }
   }
 

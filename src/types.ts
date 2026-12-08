@@ -376,6 +376,7 @@ export interface SaveData {
   artifacts: Partial<Record<ArtifactId, number>>;
   equippedArtifacts: ArtifactId[];
   dailyBounties: DailyBountyState;
+  claimedCodexMilestones: string[];
 }
 
 export interface MinimapSnapshot {

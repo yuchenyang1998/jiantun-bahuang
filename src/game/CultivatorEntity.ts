@@ -147,6 +147,7 @@ export class CultivatorEntity implements CombatantView {
   private readonly frostDomainGraphics: Phaser.GameObjects.Arc;
   private readonly relicHaloGraphics: Phaser.GameObjects.Arc;
   private readonly labelText: Phaser.GameObjects.Text;
+  private lastLabelColor = '';
   private readonly hpBarGfx: Phaser.GameObjects.Graphics;
   private readonly crownSprite: Phaser.GameObjects.Image;
   private readonly swordSprites = new Map<number, Phaser.GameObjects.Image>();
@@ -990,13 +991,27 @@ export class CultivatorEntity implements CombatantView {
     const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
     const shieldRatio = this.shieldHp > 0 ? Math.max(0, Math.min(1, this.shieldHp / Math.max(1, this.maxHp))) : 0;
     const headOffset = (this.isBoss ? 62 : 52) * (isDemonMode ? 1.15 : 1);
+    const isExposed = !this.isPlayer && this.formation.swords.length === 0;
+    const nextColor = isExposed
+      ? '#ff758f'
+      : this.isPlayer
+        ? '#fff9dc'
+        : this.isBoss
+          ? '#ffe28c'
+          : '#f0faf4';
     this.labelText.setPosition(this.x, this.y - headOffset);
+    if (nextColor !== this.lastLabelColor) {
+      this.lastLabelColor = nextColor;
+      this.labelText.setColor(nextColor);
+    }
     this.labelText.setText(
       this.hasRelic
         ? `★神器·${this.name}`
         : this.bossVulnerableTimer > 0
           ? `${this.name} [破绽]`
-          : this.name
+          : isExposed
+            ? `${this.name} [破阵!]`
+            : this.name
     );
 
     if (this.isLeader) {

@@ -1,4 +1,4 @@
-import type { SwordData, SwordElement } from '../types';
+import type { SwordData, SwordElement, TalentConfig } from '../types';
 
 export interface SynergyConfig {
   id: 'thunder_array' | 'ice_array' | 'fire_array' | 'vampire_array' | 'heavy_array';
@@ -194,4 +194,38 @@ export function sumSynergyEffects(active: Array<SynergyConfig & { awakened?: boo
     if (s.awakened && s.id === 'heavy_array') agg.heavyAegis = true;
   }
   return agg;
+}
+
+const TALENT_ELEMENT_GRANT: Partial<Record<TalentConfig['applyKey'], { element: SwordElement; count: number }>> = {
+  thunderChain: { element: 'thunder', count: 3 },
+  iceChill: { element: 'ice', count: 3 },
+  fireBurn: { element: 'fire', count: 3 },
+  vampireAura: { element: 'vampire', count: 2 },
+  heavyGuard: { element: 'heavy', count: 2 },
+};
+
+export function evaluateTalentSynergyHint(
+  talent: Pick<TalentConfig, 'applyKey'>,
+  elementCounts: Partial<Record<SwordElement, number>>,
+  heroElement?: SwordElement
+): { label: string; tier: 'awaken' | 'synergy' | 'fit' } | null {
+  const grant = TALENT_ELEMENT_GRANT[talent.applyKey];
+  if (!grant) return null;
+  const syn = SYNERGIES.find((s) => s.element === grant.element);
+  if (!syn) return null;
+  const cur = elementCounts[grant.element] ?? 0;
+  const next = cur + grant.count;
+  if (cur < syn.awakenedThreshold && next >= syn.awakenedThreshold) {
+    return { label: `🔥立醒·${syn.awakenedName}`, tier: 'awaken' };
+  }
+  if (cur < syn.threshold && next >= syn.threshold) {
+    return { label: `✨立激·${syn.name}`, tier: 'synergy' };
+  }
+  if (heroElement && heroElement === grant.element) {
+    return { label: '契合本命', tier: 'fit' };
+  }
+  if (cur >= 2 && cur < syn.awakenedThreshold) {
+    return { label: `冲刺·${syn.awakenedName}`, tier: 'fit' };
+  }
+  return null;
 }

@@ -2,11 +2,12 @@ import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
 import { BEASTS, computeWorkforceBattleBonuses, rollWildBeastId } from '../config/beasts';
 import { getCharacterById } from '../config/characters';
+import { computeCodexSummary } from '../config/codex';
 import { AI_CULTIVATOR_NAMES, AI_PERSONALITIES, DIFFICULTIES, GAME_MODES } from '../config/meta';
 import { getQuality, rollQualityTier } from '../config/qualities';
 import { getNextRealmProgress, REALMS } from '../config/realms';
 import { MERCHANT_REROLL_COST, RELICS, rollMerchantOffers } from '../config/relics';
-import { SYNERGIES, type ActiveSynergy } from '../config/synergies';
+import { evaluateTalentSynergyHint, SYNERGIES, type ActiveSynergy } from '../config/synergies';
 import { rollSwordElement } from '../config/swordTypes';
 import { rollTalentChoices, TALENTS } from '../config/talents';
 import { getBeastTextureKey, getCultivatorTextureKey, getSwordTextureKey, TextureBakery } from '../graphics/TextureBakery';
@@ -27,7 +28,7 @@ import type {
 import { AIController, type GroundLootView } from './AIController';
 import { resolvePairCombat, type CombatStepResult } from './CombatResolver';
 import { CultivatorEntity } from './CultivatorEntity';
-import { gameBridge, type StartMatchPayload } from './GameBridge';
+import { gameBridge, type BreakthroughChoiceHint, type StartMatchPayload } from './GameBridge';
 import { PerfMonitor } from './PerfMonitor';
 import { RENDER_DPR } from './renderScale';
 import { SpatialGrid } from './SpatialGrid';
@@ -291,6 +292,8 @@ export class BattleScene extends Phaser.Scene {
   private worldEventTimer = 22;
   private endlessWaveTimer = 14;
   private endlessBossTimer = 50;
+  private endlessTribulationWave = 1;
+  private dualElementBurnCd = 0;
   private activeEventBanner: { title: string; subtitle: string; color: string; ttl: number } | null = null;
   private unsubscribers: Array<() => void> = [];
   private totalInitialCount = 16;
@@ -891,6 +894,8 @@ export class BattleScene extends Phaser.Scene {
     this.worldEventTimer = 18;
     this.endlessWaveTimer = 12;
     this.endlessBossTimer = diffCfg.bossIntervalSec;
+    this.endlessTribulationWave = 1;
+    this.dualElementBurnCd = 0;
     this.activeEventBanner = null;
     this.plazaActive = false;
     this.plazaTimer = 15;
@@ -980,6 +985,8 @@ export class BattleScene extends Phaser.Scene {
     if (workBonuses.critDmgPct > 0) this.player.critDamageMult += workBonuses.critDmgPct;
     if (workBonuses.atkPct > 0) this.player.atkMult += workBonuses.atkPct;
     if (sheathLv > 0) this.player.atkMult += 0.1 + sheathLv * 0.04;
+    const codexAtkBonus = computeCodexSummary(save).atkBonusPct;
+    if (codexAtkBonus > 0) this.player.atkMult += codexAtkBonus;
     this.player.formation.refreshStats(this.player.getStatModifiers());
 
     for (let b = 0; b < workBonuses.bonusStartSwords; b++) {
@@ -1218,16 +1225,86 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private checkPerfectDodgeThreat(): { triggered: boolean; threatAngle: number } {
+    const p = this.player;
+    if (!p?.alive) return { triggered: false, threatAngle: this.playerHeadingAngle };
+
+    // 1. Dodging right out of a Boss red-zone telegraph circle or charge lane!
+    for (let i = 0; i < this.bossTelegraphs.length; i++) {
+      const tg = this.bossTelegraphs[i];
+      if (tg.kind === 'circle') {
+        const d = Math.hypot(p.x - tg.x, p.y - tg.y);
+        if (d <= tg.radius + 32) {
+          const boss = this.cultivators.find((c) => c.id === tg.bossId && c.alive);
+          const ang = boss ? Math.atan2(boss.y - p.y, boss.x - p.x) : Math.atan2(tg.y - p.y, tg.x - p.x);
+          return { triggered: true, threatAngle: ang };
+        }
+      } else {
+        const cos = Math.cos(tg.angle);
+        const sin = Math.sin(tg.angle);
+        const rx = p.x - tg.x;
+        const ry = p.y - tg.y;
+        const along = rx * cos + ry * sin;
+        const perp = Math.abs(-rx * sin + ry * cos);
+        if (along >= -28 && along <= tg.length + 28 && perp <= tg.width * 0.5 + 30) {
+          return { triggered: true, threatAngle: tg.angle + Math.PI };
+        }
+      }
+    }
+
+    // 2. Dodging right as an enemy's blade array or rushing Boss closes in!
+    let closestEnemy: CultivatorEntity | null = null;
+    let closestGap = 44;
+    for (let i = 0; i < this.cultivators.length; i++) {
+      const c = this.cultivators[i];
+      if (!c.alive || c.isPlayer) continue;
+      if (!c.isBoss && c.formation.swords.length === 0) continue;
+      const dist = Math.hypot(c.x - p.x, c.y - p.y);
+      const dangerRange = c.formation.outerRadius + 56 + (c.dashing || c.bossChargeTimer > 0 ? 55 : 0);
+      if (dist <= dangerRange) {
+        const gap = Math.max(0, dist - c.formation.outerRadius);
+        if (gap < closestGap) {
+          closestGap = gap;
+          closestEnemy = c;
+        }
+      }
+    }
+    if (closestEnemy) {
+      return {
+        triggered: true,
+        threatAngle: Math.atan2(closestEnemy.y - p.y, closestEnemy.x - p.x),
+      };
+    }
+
+    return { triggered: false, threatAngle: this.playerHeadingAngle };
+  }
+
   private handlePlayerDash(): void {
     if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
+    const perfectDodge = this.checkPerfectDodgeThreat();
     const vec = this.joystick?.getVector() ?? { x: 0, y: 0 };
     if (this.player.triggerDash(vec.x, vec.y)) {
       soundEngine.playDash();
       const ch = this.player.character;
       const isFemale = ch?.id === 'su_hanyue';
       soundEngine.playVoice(isFemale ? 'skill_dash_f' : 'skill_dash_m', 2, 2600);
-      soundEngine.vibrate(15);
+      soundEngine.vibrate(perfectDodge.triggered ? [14, 18, 22] : 15);
       this.spawnShockwave(this.player.x, this.player.y, ch?.primaryInt ?? 0x62e8dc, 1.3);
+
+      // ⚡ 凌波微步 · 完美闪避: Refund 45% dash CD + micro-hitstop + 3 counter sword-qi waves!
+      if (perfectDodge.triggered) {
+        this.player.dashCd *= 0.55;
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
+        soundEngine.playSynthesis();
+        this.spawnShockwave(this.player.x, this.player.y, 0xffe478, 2.2);
+        this.spawnSparkBurst(this.player.x, this.player.y, 0x7ef7e0, 12);
+        this.spawnDamageText(this.player.x, this.player.y - 38, '⚡完美闪避！冷却-45%', '#7ef7f0');
+        const counterDmg = 24 + this.player.realmIndex * 9;
+        const savedHeading = this.playerHeadingAngle;
+        this.playerHeadingAngle = perfectDodge.threatAngle;
+        this.emitBurstProjectiles([-0.26, 0, 0.26], counterDmg, 820, 0x7ef7f0);
+        this.playerHeadingAngle = savedHeading;
+      }
 
       // 乾坤遁空符 artifact: post-dash speed surge + CC immunity!
       const voidLv = this.getArtifactLv('void_talisman');
@@ -1589,6 +1666,9 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.elapsedSec += dt;
+    if (this.dualElementBurnCd > 0) {
+      this.dualElementBurnCd = Math.max(0, this.dualElementBurnCd - dt);
+    }
     this.perfMonitor.update(dt);
 
     // Dynamically adjust visual sword caps when quality tier shifts
@@ -1771,8 +1851,28 @@ export class BattleScene extends Phaser.Scene {
         if (Math.random() <= pScale) {
           this.spawnSparkBurst(ev.x, ev.y, 0x62f4ff, Math.max(3, Math.round(5 * pScale)));
         }
-        if (ev.involvesPlayer && this.hasRelic('dual_element')) {
-          this.spawnSparkBurst(ev.x, ev.y, 0xff6b2b, 3);
+        // 霜火同源印: Ice hits ignite nearby enemy blades & sear enemy HP!
+        if (ev.involvesPlayer && this.hasRelic('dual_element') && this.dualElementBurnCd <= 0) {
+          this.dualElementBurnCd = 0.28;
+          this.spawnSparkBurst(ev.x, ev.y, 0xff6b2b, 6);
+          for (const c of this.cultivators) {
+            if (!this.matchRunning || !c.alive || c.isPlayer) continue;
+            if (Math.hypot(c.x - ev.x, c.y - ev.y) < 130) {
+              for (let si = 0; si < Math.min(3, c.formation.swords.length); si++) {
+                c.formation.swords[si].burnTimer = Math.max(c.formation.swords[si].burnTimer, 2.4);
+              }
+              const burnDmg = 10 + (this.player?.realmIndex ?? 0) * 4;
+              c.takeDirectDamage(burnDmg);
+              if (showDmg) {
+                this.spawnDamageText(c.x, c.y - 22, `🔥-${burnDmg}`, '#ff8a4c');
+              }
+              if (c.hp <= 0 && c.alive) {
+                c.alive = false;
+                this.handleCultivatorDeath(c, this.player);
+              }
+              break;
+            }
+          }
         }
       } else if (ev.type === 'fireHit') {
         if (Math.random() <= pScale) {
@@ -2214,6 +2314,21 @@ export class BattleScene extends Phaser.Scene {
       .slice(0, 3);
   }
 
+  private computeBreakthroughChoiceHints(choices: Array<{ id: string; applyKey: (typeof TALENTS)[number]['applyKey'] }>): Record<string, BreakthroughChoiceHint> {
+    if (!this.player) return {};
+    const counts: Partial<Record<SwordElement, number>> = {};
+    for (const s of this.player.formation.swords) {
+      counts[s.element] = (counts[s.element] ?? 0) + Math.max(1, s.stack);
+    }
+    const heroEl = this.player.character?.elementBonus?.element;
+    const hints: Record<string, BreakthroughChoiceHint> = {};
+    for (const c of choices) {
+      const h = evaluateTalentSynergyHint(c, counts, heroEl);
+      if (h) hints[c.id] = h;
+    }
+    return hints;
+  }
+
   private handleRerollBreakthrough(): void {
     if (!this.player || !this.waitingForTalent || this.breakthroughRerollsLeft <= 0) return;
     const realm = REALMS[this.breakthroughRealmIndex];
@@ -2235,6 +2350,7 @@ export class BattleScene extends Phaser.Scene {
       realmTitle: realm.title,
       realmColor: realm.colorHex,
       choices,
+      choiceHints: this.computeBreakthroughChoiceHints(choices),
       rerollsLeft: this.breakthroughRerollsLeft,
       synergyProgress: this.getPlayerSynergyProgress(),
     });
@@ -2266,6 +2382,7 @@ export class BattleScene extends Phaser.Scene {
           realmTitle: realm.title,
           realmColor: realm.colorHex,
           choices,
+          choiceHints: this.computeBreakthroughChoiceHints(choices),
           rerollsLeft: this.breakthroughRerollsLeft,
           synergyProgress: this.getPlayerSynergyProgress(),
         });
@@ -2304,6 +2421,25 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private updateEndlessSpawns(dt: number): void {
+    // Endless Sword Tribulation Wave progression every 45s with milestone rewards!
+    const expectedWave = 1 + Math.floor(this.elapsedSec / 45);
+    if (expectedWave > this.endlessTribulationWave && this.player?.alive) {
+      this.endlessTribulationWave = expectedWave;
+      const healAmt = Math.round(this.player.maxHp * 0.2);
+      this.player.healHp(healAmt);
+      this.addSoulCoins(18);
+      this.swordRainTimer = Math.max(this.swordRainTimer, 4.5);
+      this.swordRainTick = 0.2;
+      this.spawnShockwave(this.player.x, this.player.y, 0xffe478, 2.8);
+      soundEngine.playEventHorn();
+      this.setEventBanner(
+        `无尽剑劫 · 第 ${this.endlessTribulationWave} 重`,
+        `渡劫嘉奖 +18灵魄 · 回血20% · 高阶剑雨降临`,
+        '#ffe066',
+        5.2
+      );
+    }
+
     this.endlessWaveTimer -= dt;
     if (this.endlessWaveTimer <= 0) {
       this.endlessWaveTimer = 9;
@@ -4007,6 +4143,30 @@ export class BattleScene extends Phaser.Scene {
         pulse: true,
       });
     }
+
+    // 1.5 Off-screen Wild Spirit Beasts (always highlight ★Shiny beasts map-wide + nearby normal beasts!)
+    for (let i = 0; i < this.wildBeasts.length; i++) {
+      const wb = this.wildBeasts[i];
+      if (wb.capturing) continue;
+      const dx = wb.x - this.player.x;
+      const dy = wb.y - this.player.y;
+      if (Math.abs(dx) < worldHalfW && Math.abs(dy) < worldHalfH) continue;
+      const dist = Math.hypot(dx, dy);
+      if (wb.shiny || dist < 820) {
+        candidates.push({
+          wx: wb.x,
+          wy: wb.y,
+          dist,
+          ringColor: wb.shiny ? 0xffe878 : BEASTS[wb.beastId].colorInt,
+          fillColor: wb.shiny ? 0x5e4108 : 0x10382e,
+          label: wb.shiny ? '★兽' : '灵兽',
+          textColor: wb.shiny ? '#fff5b8' : '#b8ffea',
+          priority: wb.shiny ? 96 : 82,
+          pulse: wb.shiny,
+        });
+      }
+    }
+    candidates.sort((a, b) => b.priority - a.priority || a.dist - b.dist);
 
     // 2. Off-screen enemy cultivators (smartly prioritize Relic Holder, Boss, nearby threats & closest prey!)
     const playerPower = Math.max(20, this.player.formation.totalPower);

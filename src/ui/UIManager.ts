@@ -24,6 +24,7 @@ import {
   getDailyBountiesForDate,
 } from '../config/bounties';
 import { CHARACTERS, getCharacterById } from '../config/characters';
+import { computeCodexSummary } from '../config/codex';
 import {
   ACHIEVEMENTS,
   DIFFICULTY_LIST,
@@ -61,6 +62,18 @@ import { ICONS, renderSwordMiniatureSvg, renderTalentSealSvg } from './icons';
 
 type ScreenState = 'home' | 'battle' | 'result';
 type ModalState = 'none' | 'characters' | 'upgrades' | 'codex' | 'settings' | 'pause' | 'breakthrough' | 'leaderboard' | 'merchant';
+
+function getHeroVoiceId(charId: string): VoiceId {
+  const voiceMap: Record<string, VoiceId> = {
+    lin_qingxuan: 'char_lin_qingxuan',
+    su_hanyue: 'char_su_hanyue',
+    lei_zhenzi: 'char_lei_zhenzi',
+    chi_yuan: 'char_chi_yuan',
+    bai_wuxia: 'char_lin_qingxuan',
+    mo_yuan: 'char_chi_yuan',
+  };
+  return voiceMap[charId] ?? 'char_lin_qingxuan';
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -394,6 +407,7 @@ export class UIManager {
       });
 
     const claimableDaily = countClaimableDailyRewards(saveManager.getDailyState());
+    const codexSummary = computeCodexSummary(save);
     const deployedBeast = save.deployedBeastId ? save.beasts[save.deployedBeastId] : null;
     const loadoutParts: string[] = [];
     if (deployedBeast) {
@@ -504,7 +518,10 @@ export class UIManager {
                 <span>洞府</span>
               </button>
               <button class="dock-btn" data-action="open-codex-swords">
-                <span class="dock-ico-well"><span class="svg-ico">${ICONS.codex}</span></span>
+                <span class="dock-ico-well">
+                  <span class="svg-ico">${ICONS.codex}</span>
+                  ${codexSummary.claimableCount > 0 ? '<span class="dock-red-dot"></span>' : ''}
+                </span>
                 <span>图鉴</span>
               </button>
               <button class="dock-btn" data-action="open-codex-records">
@@ -637,18 +654,21 @@ export class UIManager {
     if (!r) return '';
     const save = saveManager.get();
     const claimableDaily = countClaimableDailyRewards(saveManager.getDailyState());
+    const codexSummary = computeCodexSummary(save);
     const nextHero = CHARACTERS.find((c) => !save.unlockedCharacters.includes(c.id) && save.spiritStones >= c.cost);
     const nextArt = ARTIFACT_LIST.find((a) => (save.artifacts[a.id] ?? 0) === 0 && save.spiritStones >= a.unlockCost);
-    const nextHint =
+    const nextShortcut: { label: string; target: string; charId?: string } | null =
       claimableDaily > 0
-        ? `📜 有 ${claimableDaily} 项「每日仙令」奖励可前往【战绩】领取！`
-        : nextHero
-          ? `✨ 当前 ${save.spiritStones} 灵石 · 可前往【剑修】解锁「${nextHero.name}」！`
-          : nextArt
-            ? `🔮 当前 ${save.spiritStones} 灵石 · 可前往【洞府】铸造「${nextArt.name}」！`
-            : save.spiritStones >= BEAST_EGG_COST
-              ? `🥚 当前 ${save.spiritStones} 灵石 · 可前往【洞府】孵灵鼎抽取灵兽！`
-              : '';
+        ? { label: `📜 有 ${claimableDaily} 项「每日仙令」可领 · 一键前往 ▸`, target: 'daily' }
+        : codexSummary.claimableCount > 0
+          ? { label: `📖 有 ${codexSummary.claimableCount} 项「藏剑阁收集奖励」可领 · 一键前往 ▸`, target: 'codex' }
+          : nextHero
+            ? { label: `✨ 可解锁新剑修「${nextHero.name}」· 一键前往 ▸`, target: 'hero', charId: nextHero.id }
+            : nextArt
+              ? { label: `🔮 可铸造本命法宝「${nextArt.name}」· 一键前往 ▸`, target: 'artifact' }
+              : save.spiritStones >= BEAST_EGG_COST
+                ? { label: `🥚 当前 ${save.spiritStones} 灵石 · 前往孵灵鼎抽灵兽 ▸`, target: 'egg' }
+                : null;
     const title = r.victory ? '问道称尊' : '剑阵崩碎';
     const subtitle = r.victory
       ? '本场第一名'
@@ -716,10 +736,10 @@ export class UIManager {
                 : ''
             }
             ${
-              nextHint
-                ? `<div style="margin-top:7px; padding-top:7px; border-top:1px dashed rgba(182,152,98,0.4); text-align:left; font-size:11px; color:var(--ink-main); font-weight:700;">
-                    ${nextHint}
-                   </div>`
+              nextShortcut
+                ? `<button class="result-shortcut-btn" data-action="result-shortcut" data-target="${nextShortcut.target}" ${nextShortcut.charId ? `data-id="${nextShortcut.charId}"` : ''}>
+                    ${nextShortcut.label}
+                   </button>`
                 : ''
             }
           </div>
@@ -957,14 +977,20 @@ export class UIManager {
               ${bt.choices
                 .map((t, idx) => {
                   const rm = rarityMeta[t.rarity] ?? rarityMeta.common;
+                  const hint = bt.choiceHints?.[t.id];
                   return `
-                  <button class="talent-card rarity-${t.rarity}" style="animation-delay:${idx * 65}ms;" data-action="pick-talent" data-id="${t.id}">
+                  <button class="talent-card rarity-${t.rarity} ${hint?.tier === 'awaken' ? 'hint-awaken' : ''}" style="animation-delay:${idx * 65}ms;" data-action="pick-talent" data-id="${t.id}">
                     ${renderTalentSealSvg(t.applyKey, rm.sealColor)}
                     <div style="flex:1; min-width:0;">
-                      <div class="row-between">
+                      <div class="row-between" style="gap:6px;">
                         <span style="font-size:15px; font-weight:800; color:var(--ink-main);">${t.name}</span>
                         <span class="rarity-pill" style="color:${rm.inkColor};">${rm.label}</span>
                       </div>
+                      ${
+                        hint
+                          ? `<div style="margin-top:3px;"><span class="talent-hint-badge tier-${hint.tier}">${hint.label}</span></div>`
+                          : ''
+                      }
                       <div style="font-size:12px; color:var(--ink-sub); margin-top:4px; line-height:1.42;">${t.desc}</div>
                     </div>
                   </button>
@@ -1406,17 +1432,51 @@ export class UIManager {
             <div class="sheet-scroll">
               ${
                 this.codexTab === 'swords'
-                  ? `
-                  <div class="section-heading">剑阵羁绊 · 凑齐同系激活</div>
+                  ? (() => {
+                      const cs = computeCodexSummary(save);
+                      return `
+                  <div class="codex-milestone-box">
+                    <div class="row-between">
+                      <div>
+                        <strong style="font-size:13px; color:var(--ink-main);">📖 藏剑阁收录度 ${cs.collected}/${cs.total} (${cs.pct}%)</strong>
+                        <div style="font-size:10px; color:var(--ink-sub); margin-top:1px;">
+                          品阶 ${cs.qualitiesCount}/7 · 神兵 ${cs.elementsCount}/7 · 灵兽 ${cs.beastsCount}/8
+                        </div>
+                      </div>
+                      <span class="codex-atk-pill">全剑攻 +${Math.round(cs.atkBonusPct * 100)}%</span>
+                    </div>
+                    <div class="daily-prog-track" style="margin-top:7px;">
+                      <div class="daily-prog-fill" style="width:${cs.pct}%;"></div>
+                    </div>
+                    <div class="codex-milestone-grid">
+                      ${cs.milestones
+                        .map(
+                          (m) => `
+                            <div class="codex-ms-item ${m.reached && !m.claimed ? 'ready' : ''} ${m.claimed ? 'done' : ''}">
+                              <div style="font-size:10.5px; font-weight:800; color:var(--ink-main);">${m.title} (${m.targetCount})</div>
+                              <div style="font-size:9.5px; color:var(--jade); font-weight:700;">全攻+${Math.round(m.atkBonusPct * 100)}%</div>
+                              ${
+                                m.claimed
+                                  ? `<span style="font-size:9.5px; color:var(--ink-muted); font-weight:700;">已领 ✓</span>`
+                                  : `<button class="mini-btn ${m.reached ? '' : 'secondary'}" style="padding:3px 6px; font-size:9.5px; margin-top:3px; width:100%;" data-action="claim-codex" data-id="${m.id}" ${m.reached ? '' : 'disabled'}>+${m.rewardStones}石</button>`
+                              }
+                            </div>
+                          `
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+                  <div class="section-heading" style="margin-top:12px;">剑阵羁绊 & 二阶觉醒</div>
                   <div class="synergy-chip-grid">
                     ${SYNERGIES.map(
                       (syn) => `
                         <div class="synergy-info-card">
                           <div class="row-between">
                             <span style="font-size:12px; font-weight:800; color:var(--ink-main);">${syn.name}</span>
-                            <span style="font-size:10px; font-weight:800; color:var(--jade);">${syn.threshold}把</span>
+                            <span style="font-size:10px; font-weight:800; color:var(--jade);">${syn.threshold}把 / 醒${syn.awakenedThreshold}把</span>
                           </div>
-                          <div style="font-size:10px; color:var(--ink-sub); margin-top:3px;">${syn.desc}</div>
+                          <div style="font-size:10px; color:var(--ink-sub); margin-top:3px;">一阶：${syn.desc}</div>
+                          <div style="font-size:10px; color:var(--gold-ink); font-weight:700; margin-top:2px;">✨${syn.awakenedName}：${syn.awakenedDesc}</div>
                         </div>
                       `
                     ).join('')}
@@ -1471,7 +1531,8 @@ export class UIManager {
                       `;
                     }).join('')}
                   </div>
-                `
+                `;
+                    })()
                   : this.codexTab === 'records'
                     ? (() => {
                         const dailyState = saveManager.getDailyState();
@@ -1992,7 +2053,7 @@ export class UIManager {
             if (el.dataset.id) {
               this.previewCharId = el.dataset.id;
               gameBridge.emit('previewCharacter', el.dataset.id);
-              soundEngine.playVoice(`char_${el.dataset.id}` as VoiceId, 4, 0);
+              soundEngine.playVoice(getHeroVoiceId(el.dataset.id), 4, 0);
               this.render();
             }
             break;
@@ -2002,15 +2063,7 @@ export class UIManager {
               this.previewCharId = el.dataset.id;
               saveManager.selectCharacter(el.dataset.id);
               gameBridge.emit('previewCharacter', el.dataset.id);
-              const voiceMap: Record<string, VoiceId> = {
-                lin_qingxuan: 'char_lin_qingxuan',
-                su_hanyue: 'char_su_hanyue',
-                lei_zhenzi: 'char_lei_zhenzi',
-                chi_yuan: 'char_chi_yuan',
-                bai_wuxia: 'char_lin_qingxuan',
-                mo_yuan: 'char_chi_yuan',
-              };
-              soundEngine.playVoice(voiceMap[el.dataset.id] ?? 'char_lin_qingxuan', 4, 0);
+              soundEngine.playVoice(getHeroVoiceId(el.dataset.id), 4, 0);
               void cloudSaveService.syncUp(true);
             }
             this.render();
@@ -2021,15 +2074,7 @@ export class UIManager {
               this.previewCharId = ch.id;
               soundEngine.playBreakthrough();
               gameBridge.emit('previewCharacter', ch.id);
-              const voiceMap: Record<string, VoiceId> = {
-                lin_qingxuan: 'char_lin_qingxuan',
-                su_hanyue: 'char_su_hanyue',
-                lei_zhenzi: 'char_lei_zhenzi',
-                chi_yuan: 'char_chi_yuan',
-                bai_wuxia: 'char_lin_qingxuan',
-                mo_yuan: 'char_chi_yuan',
-              };
-              soundEngine.playVoice(voiceMap[ch.id] ?? 'char_lin_qingxuan', 4, 0);
+              soundEngine.playVoice(getHeroVoiceId(ch.id), 4, 0);
               void cloudSaveService.syncUp(true);
               this.render();
             }
@@ -2230,6 +2275,45 @@ export class UIManager {
               void cloudSaveService.syncUp(true);
               this.render();
             }
+            break;
+          }
+          case 'claim-codex': {
+            const cid = el.dataset.id;
+            if (cid && saveManager.claimCodexMilestone(cid) > 0) {
+              soundEngine.playBreakthrough();
+              void cloudSaveService.syncUp(true);
+              this.render();
+            }
+            break;
+          }
+          case 'result-shortcut': {
+            soundEngine.playUiClick();
+            this.clearFtueHint();
+            gameBridge.emit('quitMatch');
+            this.latestMerchant = null;
+            this.latestBreakthrough = null;
+            this.screen = 'home';
+            const tgt = el.dataset.target;
+            if (tgt === 'daily') {
+              this.codexTab = 'records';
+              this.modal = 'codex';
+            } else if (tgt === 'codex') {
+              this.codexTab = 'swords';
+              this.modal = 'codex';
+            } else if (tgt === 'hero') {
+              if (el.dataset.id) {
+                this.previewCharId = el.dataset.id;
+                gameBridge.emit('previewCharacter', el.dataset.id);
+              }
+              this.modal = 'characters';
+            } else if (tgt === 'artifact') {
+              this.caveTab = 'artifacts';
+              this.modal = 'upgrades';
+            } else {
+              this.caveTab = 'beasts';
+              this.modal = 'upgrades';
+            }
+            this.render();
             break;
           }
           case 'work-beast': {

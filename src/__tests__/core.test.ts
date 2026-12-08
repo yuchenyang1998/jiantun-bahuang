@@ -11,6 +11,7 @@ import {
 } from '../config/beasts';
 import { countClaimableDailyRewards, createDailyBountyState, getDailyBountiesForDate } from '../config/bounties';
 import { CHARACTERS } from '../config/characters';
+import { CODEX_TOTAL_ENTRIES, computeCodexSummary } from '../config/codex';
 import {
   ACHIEVEMENTS,
   DIFFICULTIES,
@@ -21,7 +22,7 @@ import {
 } from '../config/meta';
 import { getRealmByPower } from '../config/realms';
 import { RELIC_LIST, rollMerchantOffers } from '../config/relics';
-import { computeActiveSynergies, sumSynergyEffects } from '../config/synergies';
+import { computeActiveSynergies, evaluateTalentSynergyHint, sumSynergyEffects } from '../config/synergies';
 import { rollTalentChoices } from '../config/talents';
 import { resolvePairCombat, type CombatantView, type CombatStepResult } from '../game/CombatResolver';
 import { SpatialGrid } from '../game/SpatialGrid';
@@ -446,5 +447,47 @@ describe('Cloud Save Validation & Security', () => {
     expect(countClaimableDailyRewards(st)).toBe(4);
     st.claimedIds.push(dayA[0].id);
     expect(countClaimableDailyRewards(st)).toBe(3);
+  });
+
+  it('computes codex collection milestones, permanent attack bonus, and claimable counts accurately', () => {
+    const partial = computeCodexSummary({
+      discoveredQualities: [0, 1, 2, 3],
+      discoveredElements: ['standard', 'saber', 'thunder'],
+      beasts: { frost_fox: { id: 'frost_fox', count: 1, stars: 1, shiny: false } },
+      claimedCodexMilestones: [],
+    });
+    expect(partial.collected).toBe(8);
+    expect(partial.total).toBe(CODEX_TOTAL_ENTRIES);
+    expect(partial.atkBonusPct).toBeCloseTo(0.03);
+    expect(partial.claimableCount).toBe(1);
+
+    const claimed = computeCodexSummary({
+      discoveredQualities: [0, 1, 2, 3, 4, 5, 6],
+      discoveredElements: ['standard', 'saber', 'thunder', 'ice', 'fire', 'vampire', 'heavy'],
+      beasts: Object.fromEntries(
+        BEAST_LIST.map((b) => [b.id, { id: b.id, count: 1, stars: 1, shiny: false }])
+      ),
+      claimedCodexMilestones: ['codex_7'],
+    });
+    expect(claimed.collected).toBe(CODEX_TOTAL_ENTRIES);
+    expect(claimed.pct).toBe(100);
+    expect(claimed.atkBonusPct).toBeCloseTo(0.15);
+    expect(claimed.claimableCount).toBe(3);
+  });
+
+  it('recommends breakthrough talents that immediately trigger Tier 1 synergy or Tier 2 awakening', () => {
+    const awakenHint = evaluateTalentSynergyHint({ applyKey: 'thunderChain' }, { thunder: 6 });
+    expect(awakenHint?.tier).toBe('awaken');
+    expect(awakenHint?.label).toContain('九天引雷阵');
+
+    const synHint = evaluateTalentSynergyHint({ applyKey: 'iceChill' }, { ice: 3 });
+    expect(synHint?.tier).toBe('synergy');
+    expect(synHint?.label).toContain('玄冰阵');
+
+    const heroFit = evaluateTalentSynergyHint({ applyKey: 'fireBurn' }, { fire: 0 }, 'fire');
+    expect(heroFit?.tier).toBe('fit');
+
+    const neutral = evaluateTalentSynergyHint({ applyKey: 'swordAtk' }, { thunder: 6 });
+    expect(neutral).toBeNull();
   });
 });

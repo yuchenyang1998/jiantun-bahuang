@@ -15,11 +15,17 @@ export interface MerchantEventPayload {
   offers: MerchantOffer[];
 }
 
+export interface BreakthroughChoiceHint {
+  label: string;
+  tier: 'awaken' | 'synergy' | 'fit';
+}
+
 export interface BreakthroughEventPayload {
   realmName: string;
   realmTitle: string;
   realmColor: string;
   choices: TalentConfig[];
+  choiceHints?: Record<string, BreakthroughChoiceHint>;
   rerollsLeft: number;
   synergyProgress: Array<{
     name: string;

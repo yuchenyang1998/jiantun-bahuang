@@ -15,6 +15,7 @@ import {
   getDailyBountiesForDate,
   getTodayKey,
 } from '../config/bounties';
+import { CODEX_MILESTONES, computeCodexSummary } from '../config/codex';
 import {
   ACHIEVEMENTS,
   DIFFICULTIES,
@@ -121,6 +122,7 @@ export function createDefaultSave(): SaveData {
     artifacts: {},
     equippedArtifacts: [],
     dailyBounties: createDailyBountyState(),
+    claimedCodexMilestones: [],
   };
 }
 
@@ -233,6 +235,13 @@ function normalizeSaveData(parsed: Partial<SaveData>, fallback: SaveData): SaveD
     artifacts: cleanArtifacts,
     equippedArtifacts,
     dailyBounties,
+    claimedCodexMilestones: Array.from(
+      new Set(
+        (Array.isArray(parsed.claimedCodexMilestones) ? parsed.claimedCodexMilestones : []).filter((id) =>
+          CODEX_MILESTONES.some((m) => m.id === id)
+        )
+      )
+    ),
     unlockedCharacters,
     discoveredQualities: Array.from(new Set([0, ...(parsed.discoveredQualities ?? [])])),
     discoveredElements: Array.from(new Set(['standard', ...(parsed.discoveredElements ?? [])])) as SwordElement[],
@@ -716,6 +725,16 @@ class SaveManagerImpl {
       this.save();
     }
     return pending;
+  }
+
+  public claimCodexMilestone(milestoneId: string): number {
+    const summary = computeCodexSummary(this.data);
+    const target = summary.milestones.find((m) => m.id === milestoneId);
+    if (!target || !target.reached || target.claimed) return 0;
+    this.data.claimedCodexMilestones.push(milestoneId);
+    this.data.spiritStones += target.rewardStones;
+    this.save();
+    return target.rewardStones;
   }
 
   public resetAll(): void {
