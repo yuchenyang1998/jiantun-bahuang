@@ -866,7 +866,17 @@ export class TextureBakery {
   private static bakeSwords(scene: Phaser.Scene): void {
     const saberElements = new Set<SwordElement>(['saber', 'heavy', 'ice', 'fire', 'vampire']);
     const neutralElements = new Set<SwordElement>(['standard', 'saber', 'heavy']);
-    const tierHeights = [82, 90, 98, 104, 110, 116, 122];
+    const elemGlowHex: Record<SwordElement, string> = {
+      standard: '#4ef0d4',
+      saber: '#ffd054',
+      heavy: '#f7a828',
+      ice: '#4ff4ff',
+      fire: '#ff5c24',
+      thunder: '#a875ff',
+      vampire: '#ff2f7a',
+    };
+    // 2x HiDPI 128x216 sword textures for razor-sharp Retina mobile rendering & vivid colored blade VFX!
+    const tierHeights = [138, 152, 166, 176, 186, 196, 206];
 
     for (const q of QUALITIES) {
       for (const el of SWORD_TYPE_LIST) {
@@ -874,61 +884,73 @@ export class TextureBakery {
         const rawImg = this.getRawImage(scene, `raw_weapon_${el.id}`);
 
         if (rawImg) {
-          this.createCanvas(scene, key, 76, 128, (ctx, w, h) => {
+          this.createCanvas(scene, key, 128, 216, (ctx, w, h) => {
             const cx = w / 2;
-            const cy = h / 2 + 2;
+            const cy = h / 2 + 4;
             const tier = q.tier;
+            const isNeutral = neutralElements.has(el.id);
+            const vividHex = isNeutral && tier >= 1 ? q.glowHex : elemGlowHex[el.id];
+            const accentHex = tier >= 2 ? q.colorHex : vividHex;
+
             ctx.save();
             ctx.translate(cx, cy);
 
-            // 1. Progressive quality aura glow behind the painted weapon
-            if (tier >= 1) {
-              const auraRx = 12 + tier * 3.4;
-              const auraRy = 34 + tier * 4.4;
-              const auraGrad = ctx.createRadialGradient(0, -8, 2, 0, -8, auraRy);
-              auraGrad.addColorStop(0, q.glowHex + (tier >= 5 ? 'eb' : tier >= 3 ? 'bb' : tier === 2 ? '88' : '48'));
-              auraGrad.addColorStop(0.55, q.glowHex + (tier >= 4 ? '66' : '24'));
-              auraGrad.addColorStop(1, q.glowHex + '00');
-              ctx.fillStyle = auraGrad;
-              ctx.beginPath();
-              ctx.ellipse(0, -8, auraRx, auraRy, 0, 0, Math.PI * 2);
-              ctx.fill();
-            }
+            // 1. Vivid Luminous Sword-Qi Aura (even Tier 0-1 gets a crisp colored elemental sheen!)
+            const auraRx = 20 + tier * 5.6;
+            const auraRy = 58 + tier * 7.2;
+            const auraGrad = ctx.createRadialGradient(0, -14, 4, 0, -14, auraRy);
+            auraGrad.addColorStop(0, vividHex + (tier >= 5 ? 'f0' : tier >= 3 ? 'cc' : tier >= 1 ? '92' : '56'));
+            auraGrad.addColorStop(0.48, accentHex + (tier >= 4 ? '78' : tier >= 2 ? '46' : '22'));
+            auraGrad.addColorStop(1, vividHex + '00');
+            ctx.fillStyle = auraGrad;
+            ctx.beginPath();
+            ctx.ellipse(0, -14, auraRx, auraRy, 0, 0, Math.PI * 2);
+            ctx.fill();
 
-            // 2. Sacred halo rings for Immortal (5) & Divine (6)
-            if (tier >= 5) {
+            // 2. Crisp vertical sword-qi energy core behind blade for unmistakable color read
+            const beamGrad = ctx.createLinearGradient(0, -auraRy * 0.9, 0, 42);
+            beamGrad.addColorStop(0, '#ffffff00');
+            beamGrad.addColorStop(0.25, '#ffffff' + (tier >= 3 ? 'aa' : '55'));
+            beamGrad.addColorStop(0.65, vividHex + (tier >= 2 ? 'aa' : '58'));
+            beamGrad.addColorStop(1, vividHex + '00');
+            ctx.fillStyle = beamGrad;
+            ctx.beginPath();
+            ctx.ellipse(0, -16, 7 + tier * 1.4, auraRy * 0.88, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. Sacred Halo Ring behind crossguard for 天品(4) / 仙品(5) / 神品(6)
+            if (tier >= 4) {
               ctx.save();
-              ctx.strokeStyle = tier === 6 ? '#ffe47a' : '#ff7b9a';
-              ctx.lineWidth = tier === 6 ? 2.8 : 2.2;
+              ctx.strokeStyle = tier === 6 ? '#ffe878' : tier === 5 ? '#ff6f9c' : q.colorHex;
+              ctx.lineWidth = tier === 6 ? 4.4 : tier === 5 ? 3.4 : 2.4;
+              ctx.globalAlpha = tier === 4 ? 0.65 : 0.92;
               ctx.beginPath();
-              ctx.arc(0, 12, tier === 6 ? 22 : 17, 0, Math.PI * 2);
+              ctx.arc(0, 22, tier === 6 ? 38 : tier === 5 ? 30 : 24, 0, Math.PI * 2);
               ctx.stroke();
               if (tier === 6) {
-                ctx.setLineDash([4, 4]);
+                ctx.setLineDash([7, 6]);
                 ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.6;
+                ctx.lineWidth = 2.6;
                 ctx.beginPath();
-                ctx.arc(0, 12, 27, 0, Math.PI * 2);
+                ctx.arc(0, 22, 46, 0, Math.PI * 2);
                 ctx.stroke();
                 ctx.setLineDash([]);
               }
               ctx.restore();
             }
 
-            // 3. Draw high-res painted weapon sprite (128x256 -> exact 1:2 aspect ratio, tips-up!)
+            // 4. Draw HiDPI painted weapon sprite with vivid colored glow rim & tier color glaze
             const drawH = tierHeights[tier];
             const drawW = drawH * 0.5;
             const dx = -drawW / 2;
             const dy = -drawH / 2;
 
-            // Subtle crisp drop shadow so weapon pops off bright meadow & arena stone
             ctx.save();
-            ctx.shadowColor = tier >= 4 ? q.glowHex : 'rgba(10, 26, 16, 0.45)';
-            ctx.shadowBlur = tier >= 4 ? 7 : 3;
-            ctx.shadowOffsetY = 2;
+            ctx.shadowColor = vividHex;
+            ctx.shadowBlur = 7 + tier * 2.4;
+            ctx.shadowOffsetY = 0;
 
-            if (tier >= 2 && neutralElements.has(el.id) && typeof document !== 'undefined') {
-              // Subtle quality tier glaze on neutral steel weapons while preserving 100% of painted detail
+            if (typeof document !== 'undefined' && (tier >= 1 || !isNeutral)) {
               const off = document.createElement('canvas');
               off.width = Math.ceil(drawW);
               off.height = Math.ceil(drawH);
@@ -937,10 +959,17 @@ export class TextureBakery {
                 octx.imageSmoothingEnabled = true;
                 octx.imageSmoothingQuality = 'high';
                 octx.drawImage(rawImg, 0, 0, off.width, off.height);
+                // Color-infuse blade edge while preserving crisp hand-painted outline & shading!
                 octx.globalCompositeOperation = 'source-atop';
-                octx.fillStyle = q.colorHex;
-                octx.globalAlpha = tier >= 5 ? 0.24 : tier >= 3 ? 0.17 : 0.11;
-                octx.fillRect(0, 0, off.width, off.height * 0.72);
+                const glazeGrad = octx.createLinearGradient(0, 0, 0, off.height * 0.78);
+                glazeGrad.addColorStop(0, '#ffffff');
+                glazeGrad.addColorStop(0.28, vividHex);
+                glazeGrad.addColorStop(1, accentHex);
+                octx.fillStyle = glazeGrad;
+                octx.globalAlpha = isNeutral
+                  ? [0.06, 0.16, 0.24, 0.30, 0.34, 0.38, 0.42][tier]
+                  : [0.10, 0.14, 0.18, 0.22, 0.26, 0.30, 0.34][tier];
+                octx.fillRect(0, 0, off.width, off.height * 0.74);
                 ctx.drawImage(off, dx, dy, drawW, drawH);
               } else {
                 this.drawContain(ctx, rawImg, dx, dy, drawW, drawH);
@@ -950,29 +979,57 @@ export class TextureBakery {
             }
             ctx.restore();
 
-            // 4. Radiant tip star-glint for high-tier weapons (Tier 3+)
-            if (tier >= 3) {
+            // 5. Elemental Signature Sparkles / Ice Shards / Flame Flecks / Lightning Zaps baked beside blade
+            if (!isNeutral || tier >= 3) {
+              ctx.save();
+              ctx.fillStyle = el.id === 'ice' ? '#d8ffff' : el.id === 'fire' ? '#ffe066' : el.id === 'thunder' ? '#d4b8ff' : el.id === 'vampire' ? '#ff85b3' : '#fff8d6';
+              const moteCoords: Array<[number, number, number]> = [
+                [-drawW * 0.36, dy + drawH * 0.24, 3.2],
+                [drawW * 0.38, dy + drawH * 0.40, 2.8],
+                [-drawW * 0.32, dy + drawH * 0.56, 2.4],
+                [drawW * 0.30, dy + drawH * 0.16, 2.6],
+              ];
+              const moteCount = tier >= 4 ? 4 : tier >= 2 ? 3 : 2;
+              for (let m = 0; m < moteCount; m++) {
+                const [mx, my, mr] = moteCoords[m];
+                ctx.beginPath();
+                if (el.id === 'ice' || el.id === 'thunder') {
+                  ctx.moveTo(mx, my - mr * 1.4);
+                  ctx.lineTo(mx + mr, my);
+                  ctx.lineTo(mx, my + mr * 1.4);
+                  ctx.lineTo(mx - mr, my);
+                  ctx.closePath();
+                } else {
+                  ctx.arc(mx, my, mr, 0, Math.PI * 2);
+                }
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
+            // 6. Radiant Blade-Tip Star Flare (Tier 2+)
+            if (tier >= 2) {
               const tipY = dy + drawH * 0.08;
-              const starR = tier >= 5 ? 11 : 7;
+              const starR = 10 + tier * 2.4;
               ctx.save();
               ctx.translate(0, tipY);
-              const flare = ctx.createRadialGradient(0, 0, 0.5, 0, 0, starR);
+              const flare = ctx.createRadialGradient(0, 0, 1, 0, 0, starR);
               flare.addColorStop(0, '#ffffff');
-              flare.addColorStop(0.45, q.coreHex + 'cc');
-              flare.addColorStop(1, q.glowHex + '00');
+              flare.addColorStop(0.42, vividHex + 'dd');
+              flare.addColorStop(1, vividHex + '00');
               ctx.fillStyle = flare;
               ctx.beginPath();
               ctx.arc(0, 0, starR, 0, Math.PI * 2);
               ctx.fill();
 
-              if (tier >= 5) {
+              if (tier >= 4) {
                 ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.6;
+                ctx.lineWidth = tier >= 5 ? 2.4 : 1.8;
                 ctx.beginPath();
-                ctx.moveTo(-starR * 0.85, 0);
-                ctx.lineTo(starR * 0.85, 0);
-                ctx.moveTo(0, -starR * 0.85);
-                ctx.lineTo(0, starR * 0.85);
+                ctx.moveTo(-starR * 0.9, 0);
+                ctx.lineTo(starR * 0.9, 0);
+                ctx.moveTo(0, -starR * 0.9);
+                ctx.lineTo(0, starR * 0.9);
                 ctx.stroke();
               }
               ctx.restore();
@@ -983,7 +1040,10 @@ export class TextureBakery {
           continue;
         }
 
-        this.createCanvas(scene, key, 76, 128, (ctx, w, h) => {
+        this.createCanvas(scene, key, 128, 216, (ctx, w, h) => {
+          ctx.scale(128 / 76, 216 / 128);
+          w = 76;
+          h = 128;
           const cx = w / 2;
           const cy = h / 2 + 4;
           ctx.save();

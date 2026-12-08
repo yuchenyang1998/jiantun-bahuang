@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { saveManager } from '../storage/SaveManager';
+import { RENDER_DPR } from './renderScale';
 
 export class VirtualJoystick {
   private readonly scene: Phaser.Scene;
+  private readonly root: Phaser.GameObjects.Container;
   private readonly baseOuter: Phaser.GameObjects.Arc;
   private readonly baseInner: Phaser.GameObjects.Arc;
   private readonly thumb: Phaser.GameObjects.Arc;
@@ -11,7 +13,7 @@ export class VirtualJoystick {
   private enabled = false;
   private originX = 0;
   private originY = 0;
-  private readonly maxRadius = 56;
+  private readonly maxRadius = 56 * RENDER_DPR;
 
   public x = 0;
   public y = 0;
@@ -32,24 +34,21 @@ export class VirtualJoystick {
     this.scene = scene;
 
     this.baseOuter = scene.add
-      .arc(0, 0, this.maxRadius, 0, 360, false, 0x123326, 0.32)
-      .setStrokeStyle(2.2, 0xfff3c8, 0.72)
-      .setScrollFactor(0)
-      .setDepth(200)
-      .setVisible(false);
+      .arc(0, 0, this.maxRadius, 0, 360, false, 0x123326, 0.34)
+      .setStrokeStyle(2.2 * RENDER_DPR, 0xfff3c8, 0.76);
 
     this.baseInner = scene.add
-      .arc(0, 0, this.maxRadius * 0.48, 0, 360, false, 0xf4cf73, 0.12)
-      .setStrokeStyle(1.2, 0xf4cf73, 0.42)
-      .setScrollFactor(0)
-      .setDepth(200)
-      .setVisible(false);
+      .arc(0, 0, this.maxRadius * 0.48, 0, 360, false, 0xf4cf73, 0.14)
+      .setStrokeStyle(1.2 * RENDER_DPR, 0xf4cf73, 0.46);
 
     this.thumb = scene.add
-      .arc(0, 0, 22, 0, 360, false, 0xf5d47a, 0.85)
-      .setStrokeStyle(2.4, 0x264d3b, 0.9)
+      .arc(0, 0, 22 * RENDER_DPR, 0, 360, false, 0xf5d47a, 0.88)
+      .setStrokeStyle(2.4 * RENDER_DPR, 0x264d3b, 0.92);
+
+    this.root = scene.add
+      .container(0, 0, [this.baseOuter, this.baseInner, this.thumb])
       .setScrollFactor(0)
-      .setDepth(201)
+      .setDepth(200)
       .setVisible(false);
 
     if (scene.input.keyboard) {
@@ -73,11 +72,20 @@ export class VirtualJoystick {
     scene.input.on('gameout', this.reset, this);
   }
 
+  private syncRootTransform(): { cx: number; cy: number } {
+    const cam = this.scene.cameras.main;
+    const cx = cam.width * 0.5;
+    const cy = cam.height * 0.5;
+    const invZoom = 1 / Math.max(0.1, cam.zoom);
+    this.root.setPosition(cx, cy).setScale(invZoom);
+    return { cx, cy };
+  }
+
   private getFixedAnchor(): { x: number; y: number } {
     const cam = this.scene.cameras.main;
     return {
-      x: Math.min(108, cam.width * 0.24),
-      y: cam.height - 126,
+      x: Math.min(108 * RENDER_DPR, cam.width * 0.24),
+      y: cam.height - 126 * RENDER_DPR,
     };
   }
 
@@ -86,10 +94,11 @@ export class VirtualJoystick {
     // Ignore touches on top HUD, top-left minimap, top-right leaderboard, or bottom-right skill buttons
     const w = this.scene.cameras.main.width;
     const h = this.scene.cameras.main.height;
-    if (pointer.y < 84) return;
-    if (pointer.x < 112 && pointer.y < 192) return;
-    if (pointer.x > w - 125 && pointer.y < 178) return;
-    if (pointer.x > w - 165 && pointer.y > h - 220) return;
+    const d = RENDER_DPR;
+    if (pointer.y < 84 * d) return;
+    if (pointer.x < 112 * d && pointer.y < 192 * d) return;
+    if (pointer.x > w - 125 * d && pointer.y < 178 * d) return;
+    if (pointer.x > w - 180 * d && pointer.y > h - 235 * d) return;
 
     this.activePointerId = pointer.id;
     this.active = true;
@@ -104,9 +113,13 @@ export class VirtualJoystick {
       this.originY = pointer.y;
     }
 
-    this.baseOuter.setPosition(this.originX, this.originY).setVisible(true);
-    this.baseInner.setPosition(this.originX, this.originY).setVisible(true);
-    this.thumb.setPosition(this.originX, this.originY).setVisible(true);
+    const { cx, cy } = this.syncRootTransform();
+    const ox = this.originX - cx;
+    const oy = this.originY - cy;
+    this.baseOuter.setPosition(ox, oy);
+    this.baseInner.setPosition(ox, oy);
+    this.thumb.setPosition(ox, oy);
+    this.root.setVisible(true);
     this.updateStick(pointer.x, pointer.y);
   }
 
@@ -121,6 +134,7 @@ export class VirtualJoystick {
   }
 
   private updateStick(px: number, py: number): void {
+    const { cx, cy } = this.syncRootTransform();
     const dx = px - this.originX;
     const dy = py - this.originY;
     const dist = Math.hypot(dx, dy);
@@ -129,9 +143,11 @@ export class VirtualJoystick {
 
     const tx = this.originX + Math.cos(angle) * clamped;
     const ty = this.originY + Math.sin(angle) * clamped;
-    this.thumb.setPosition(tx, ty);
+    this.baseOuter.setPosition(this.originX - cx, this.originY - cy);
+    this.baseInner.setPosition(this.originX - cx, this.originY - cy);
+    this.thumb.setPosition(tx - cx, ty - cy);
 
-    if (dist > 6) {
+    if (dist > 6 * RENDER_DPR) {
       const mag = clamped / this.maxRadius;
       this.x = Math.cos(angle) * mag;
       this.y = Math.sin(angle) * mag;
@@ -166,6 +182,12 @@ export class VirtualJoystick {
     this.reset();
   }
 
+  public syncZoom(): void {
+    if (this.root.visible) {
+      this.syncRootTransform();
+    }
+  }
+
   public reset(): void {
     this.activePointerId = null;
     this.active = false;
@@ -174,13 +196,15 @@ export class VirtualJoystick {
     const isFixed = this.enabled && saveManager.get().settings.joystickMode === 'fixed';
     if (isFixed) {
       const anchor = this.getFixedAnchor();
-      this.baseOuter.setPosition(anchor.x, anchor.y).setVisible(true);
-      this.baseInner.setPosition(anchor.x, anchor.y).setVisible(true);
-      this.thumb.setPosition(anchor.x, anchor.y).setVisible(true);
+      const { cx, cy } = this.syncRootTransform();
+      const ox = anchor.x - cx;
+      const oy = anchor.y - cy;
+      this.baseOuter.setPosition(ox, oy);
+      this.baseInner.setPosition(ox, oy);
+      this.thumb.setPosition(ox, oy);
+      this.root.setVisible(true);
     } else {
-      this.baseOuter.setVisible(false);
-      this.baseInner.setVisible(false);
-      this.thumb.setVisible(false);
+      this.root.setVisible(false);
     }
   }
 
@@ -190,8 +214,6 @@ export class VirtualJoystick {
     this.scene.input.off('pointerup', this.handleUp, this);
     this.scene.input.off('pointerupoutside', this.handleUp, this);
     this.scene.input.off('gameout', this.reset, this);
-    this.baseOuter.destroy();
-    this.baseInner.destroy();
-    this.thumb.destroy();
+    this.root.destroy(true);
   }
 }

@@ -3,7 +3,7 @@ import { CHARACTERS, getCharacterById } from '../config/characters';
 import { ACHIEVEMENTS, DIFFICULTY_LIST, GAME_MODES, getMetaUpgradeCost, META_UPGRADES } from '../config/meta';
 import { QUALITIES } from '../config/qualities';
 import { SYNERGIES } from '../config/synergies';
-import { SWORD_TYPE_LIST } from '../config/swordTypes';
+import { SWORD_TYPE_LIST, SWORD_TYPES } from '../config/swordTypes';
 import { gameBridge, type BreakthroughEventPayload, type KillstreakEventPayload, type ToastEventPayload } from '../game/GameBridge';
 import { getCharacterPortraitUrl } from '../graphics/TextureBakery';
 import { cloudSaveService, type GlobalLeaderboardResult } from '../storage/CloudSaveService';
@@ -57,6 +57,7 @@ export class UIManager {
     realmTag: HTMLElement;
     powerVal: HTMLElement;
     hpFill: HTMLElement;
+    shieldFill: HTMLElement;
     realmFill: HTMLElement;
     swordCount: HTMLElement;
     hpText: HTMLElement;
@@ -79,6 +80,8 @@ export class UIManager {
     dashCd: HTMLElement;
     burstCd: HTMLElement;
     shieldCd: HTMLElement;
+    burstAct: HTMLElement | null;
+    shieldAct: HTMLElement | null;
     minimapCanvas: HTMLCanvasElement | null;
   } | null = null;
 
@@ -433,6 +436,7 @@ export class UIManager {
                 </div>
                 <div class="hud-bar-track">
                   <div id="hud-hp-fill" class="hud-bar-fill" style="width:100%; background: linear-gradient(90deg, #33d18d, #79f7be);"></div>
+                  <div id="hud-shield-fill" class="hud-shield-fill" style="width:0%;"></div>
                 </div>
                 <div class="hud-bar-track thin">
                   <div id="hud-realm-fill" class="hud-bar-fill" style="width:0%; background: linear-gradient(90deg, #5ee8dc, #f4cf73);"></div>
@@ -491,21 +495,29 @@ export class UIManager {
         <div class="skill-arc">
           <button id="btn-stance" class="skill-orb stance" data-action="toggle-stance" aria-label="切换聚阵散阵">
             <span id="stance-glyph" class="stance-glyph">聚</span>
-            <span id="stance-label" class="skill-orb-label">收剑</span>
+            <span id="stance-label" class="skill-orb-label">收剑·防</span>
           </button>
-          <button id="btn-shield" class="skill-orb shield" data-action="skill-shield" aria-label="剑阵护体">
+          <button id="btn-shield" class="skill-orb shield" data-action="skill-shield" aria-label="${char.shieldName}">
             <span class="skill-orb-ico">${ICONS.skillShield}</span>
-            <span class="skill-orb-label">护体</span>
+            <span class="skill-orb-label">${char.shieldName}</span>
+            <span id="act-shield" class="skill-active-pill" style="display:none;"></span>
             <div id="cd-shield" class="skill-cd-sweep" style="display:none;"></div>
           </button>
-          <button id="btn-burst" class="skill-orb burst" data-action="skill-burst" aria-label="万剑爆发">
+          <button
+            id="btn-burst"
+            class="skill-orb burst"
+            style="border-color:${char.primaryHex}; box-shadow: 0 8px 22px rgba(10,30,22,0.45), 0 0 18px ${char.primaryHex}55;"
+            data-action="skill-burst"
+            aria-label="${char.ultimateName}"
+          >
             <span class="skill-orb-ico">${ICONS.skillBurst}</span>
-            <span class="skill-orb-label">万剑</span>
+            <span class="skill-orb-label">${char.ultimateShort}</span>
+            <span id="act-burst" class="skill-active-pill" style="display:none;"></span>
             <div id="cd-burst" class="skill-cd-sweep" style="display:none;"></div>
           </button>
-          <button id="btn-dash" class="skill-orb dash" data-action="skill-dash" aria-label="御剑冲刺">
+          <button id="btn-dash" class="skill-orb dash" data-action="skill-dash" aria-label="${char.dashName}">
             <span class="skill-orb-ico">${ICONS.skillDash}</span>
-            <span class="skill-orb-label">冲刺</span>
+            <span class="skill-orb-label">${char.dashName}</span>
             <div id="cd-dash" class="skill-cd-sweep" style="display:none;"></div>
           </button>
         </div>
@@ -801,25 +813,35 @@ export class UIManager {
                     <div style="font-weight:900; font-size:18px; color:var(--ink-main); font-family:var(--font-serif); letter-spacing:1px;">
                       ${ch.name}
                     </div>
-                    <span style="font-size:11px; color:var(--gold-ink); font-weight:800;">${ch.epithet}</span>
+                    <span class="hero-role-badge" style="color:${ch.cost >= 360 ? '#a85a00' : 'var(--jade)'}; border-color:${ch.primaryHex}88;">
+                      ${ch.tierLabel} · ${ch.roleTag}
+                    </span>
                   </div>
-                  <div style="font-size:11px; color:var(--jade); font-weight:700; margin-top:3px;">
-                    ${ch.passiveTitle} · ${ch.passiveDesc}
+                  <div class="hero-starter-row">
+                    开局：${ch.startingSwords
+                      .filter((s) => s.quality >= 1)
+                      .map((s) => {
+                        const q = QUALITIES[s.quality];
+                        const st = SWORD_TYPES[s.element];
+                        return `<span style="color:${q?.colorHex ?? '#333'}; font-weight:800;">${q?.shortName ?? ''}${st?.shortName ?? ''}×${s.count}</span>`;
+                      })
+                      .join(' · ')}
                   </div>
                   <div class="hero-sig-box">
-                    <strong style="color:var(--gold-ink);">绝学：</strong>${ch.signatureDesc}
+                    <div><strong style="color:var(--jade);">被动 · ${ch.passiveTitle}：</strong>${ch.passiveDesc}</div>
+                    <div style="margin-top:4px;"><strong style="color:var(--gold-ink);">大招 · ${ch.ultimateName}：</strong>${ch.ultimateDesc}</div>
                   </div>
                   <div class="char-stat-bars">
                     <div class="char-meter">
                       <div class="char-meter-head"><span>气血</span><strong>${ch.baseHp}</strong></div>
                       <div class="char-meter-track">
-                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseHp / 155) * 100))}%; background:linear-gradient(90deg,#2bb87c,#66e6a8);"></div>
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseHp / 175) * 100))}%; background:linear-gradient(90deg,#2bb87c,#66e6a8);"></div>
                       </div>
                     </div>
                     <div class="char-meter">
                       <div class="char-meter-head"><span>身法</span><strong>${ch.baseSpeed}</strong></div>
                       <div class="char-meter-track">
-                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseSpeed / 250) * 100))}%; background:linear-gradient(90deg,#2c8cd6,#70c8ff);"></div>
+                        <div class="char-meter-fill" style="width:${Math.min(100, Math.round((ch.baseSpeed / 255) * 100))}%; background:linear-gradient(90deg,#2c8cd6,#70c8ff);"></div>
                       </div>
                     </div>
                     <div class="char-meter">
@@ -1123,6 +1145,31 @@ export class UIManager {
           </div>
         `;
 
+      const pauseKitHtml = isPause
+        ? (() => {
+            const curHero = getCharacterById(save.selectedCharacterId);
+            const syns = this.latestHud?.activeSynergies ?? [];
+            return `
+              <div class="pause-kit-card">
+                <div class="row-between" style="margin-bottom:6px;">
+                  <strong style="font-size:13px; color:var(--ink-main);">${curHero.name} · 技能一览</strong>
+                  <span style="font-size:10px; color:var(--jade); font-weight:800;">${curHero.roleTag}</span>
+                </div>
+                <div class="pause-kit-line"><span>被动</span>${curHero.passiveTitle}：${curHero.passiveDesc}</div>
+                <div class="pause-kit-line"><span>大招</span><strong>${curHero.ultimateName}</strong>：${curHero.ultimateDesc}</div>
+                <div class="pause-kit-line"><span>护盾</span><strong>${curHero.shieldName}</strong>：获得 45% 最大生命护盾条并震退近敌${curHero.signatureId === 'frost_nova' ? '，附带寒霜减速 2.6秒' : ''}</div>
+                <div class="pause-kit-line"><span>位移</span><strong>${curHero.dashName}</strong>：极速突进拉开身位${curHero.signatureId === 'thunder_blink' ? '，并劈出 3 道链雷' : ''}</div>
+                <div class="pause-kit-line"><span>阵型</span><strong>收剑/放剑</strong>：收剑减伤 24% 转速+35%；放剑广域扫荡</div>
+                ${
+                  syns.length > 0
+                    ? `<div class="pause-kit-syns">已激活羁绊：${syns.map((x) => `<strong style="color:${x.color};">${x.name}(${x.desc})</strong>`).join('、')}</div>`
+                    : ''
+                }
+              </div>
+            `;
+          })()
+        : '';
+
       const inner = `
         <div class="panel-header">
           <h2 class="panel-title">${isPause ? '战局暂停' : '仙府设置'}</h2>
@@ -1130,6 +1177,7 @@ export class UIManager {
         </div>
 
         <div class="sheet-scroll">
+          ${pauseKitHtml}
           <div class="setting-row">
             <span>背景音乐</span>
             <button class="ui-switch ${s.musicEnabled ? 'on' : ''}" data-action="toggle-music" role="switch" aria-checked="${s.musicEnabled}"><span class="ui-switch-knob"></span></button>
@@ -1584,6 +1632,7 @@ export class UIManager {
           realmTag,
           powerVal: q('hud-power')!,
           hpFill: q('hud-hp-fill')!,
+          shieldFill: q('hud-shield-fill')!,
           realmFill: q('hud-realm-fill')!,
           swordCount: q('hud-swords')!,
           hpText: q('hud-hp-text')!,
@@ -1606,6 +1655,8 @@ export class UIManager {
           dashCd: q('cd-dash')!,
           burstCd: q('cd-burst')!,
           shieldCd: q('cd-shield')!,
+          burstAct: q('act-burst'),
+          shieldAct: q('act-shield'),
           minimapCanvas: q<HTMLCanvasElement>('hud-minimap-canvas'),
         };
       }
@@ -1617,6 +1668,7 @@ export class UIManager {
     if (!r) return;
 
     const hpRatio = Math.max(0, Math.min(1, snap.hp / Math.max(1, snap.maxHp)));
+    const shieldRatio = Math.max(0, Math.min(1, snap.shieldHp / Math.max(1, snap.maxHp)));
     r.avatarWrap.style.borderColor = snap.realmColor;
     r.realmTag.textContent = snap.realmName;
     r.realmTag.style.color = snap.realmColor;
@@ -1628,9 +1680,10 @@ export class UIManager {
         : hpRatio <= 0.55
           ? 'linear-gradient(90deg, #e89624, #ffd166)'
           : 'linear-gradient(90deg, #33d18d, #79f7be)';
+    r.shieldFill.style.width = `${shieldRatio * 100}%`;
     r.realmFill.style.width = `${Math.round(snap.nextRealmProgress * 100)}%`;
     r.swordCount.textContent = `${snap.swordCount}剑 · ${snap.kills}斩`;
-    r.hpText.textContent = `${snap.hp}/${snap.maxHp}`;
+    r.hpText.textContent = snap.shieldHp > 0 ? `${snap.hp}+${snap.shieldHp}盾/${snap.maxHp}` : `${snap.hp}/${snap.maxHp}`;
 
     r.aliveText.textContent =
       snap.mode === 'survival' ? `存 ${snap.aliveCount}/${snap.totalCount}` : `第${snap.rank}名`;
@@ -1648,12 +1701,15 @@ export class UIManager {
       if (chipSig !== this.lastChipSignature) {
         this.lastChipSignature = chipSig;
         const synHtml = snap.activeSynergies
-          .map((s) => `<span class="hud-mini-chip" style="color:${s.color};">${s.name}</span>`)
+          .map((s) => {
+            const shortEff = s.desc.split('·')[0].trim();
+            return `<span class="hud-mini-chip" style="color:${s.color};">${s.name}·${shortEff}</span>`;
+          })
           .join('');
         const buffHtml = snap.activeBuffs
           .map((b) => `<span class="hud-mini-chip" style="color:${b.color};">${b.label}</span>`)
           .join('');
-        r.statusChips.innerHTML = synHtml + buffHtml;
+        r.statusChips.innerHTML = buffHtml + synHtml;
       }
     }
 
@@ -1697,15 +1753,23 @@ export class UIManager {
       r.eventBanner.style.display = 'none';
     }
 
-    this.prevDashCooling = this.patchCooldown(r.dashBtn, r.dashCd, snap.dashCdRatio, 4.2, this.prevDashCooling);
-    this.prevBurstCooling = this.patchCooldown(r.burstBtn, r.burstCd, snap.burstCdRatio, 11.0, this.prevBurstCooling);
-    this.prevShieldCooling = this.patchCooldown(r.shieldBtn, r.shieldCd, snap.shieldCdRatio, 13.0, this.prevShieldCooling);
+    this.prevDashCooling = this.patchCooldown(r.dashBtn, r.dashCd, snap.dashCdRatio, snap.dashCdSec, this.prevDashCooling);
+    this.prevBurstCooling = this.patchCooldown(r.burstBtn, r.burstCd, snap.burstCdRatio, snap.burstCdSec, this.prevBurstCooling);
+    this.prevShieldCooling = this.patchCooldown(r.shieldBtn, r.shieldCd, snap.shieldCdRatio, snap.shieldCdSec, this.prevShieldCooling);
 
     r.burstBtn.classList.toggle('active-glow', snap.burstActive);
     r.shieldBtn.classList.toggle('active-glow', snap.shieldActive);
+    if (r.burstAct) {
+      r.burstAct.style.display = snap.burstActive ? 'inline-block' : 'none';
+      if (snap.burstActive) r.burstAct.textContent = `${snap.burstRemainSec.toFixed(1)}s`;
+    }
+    if (r.shieldAct) {
+      r.shieldAct.style.display = snap.shieldActive ? 'inline-block' : 'none';
+      if (snap.shieldActive) r.shieldAct.textContent = `${snap.shieldRemainSec.toFixed(1)}s`;
+    }
     r.stanceBtn.classList.toggle('compact-on', snap.compactMode);
     r.stanceGlyph.textContent = snap.compactMode ? '散' : '聚';
-    r.stanceLabel.textContent = snap.compactMode ? '聚阵中' : '收剑';
+    r.stanceLabel.textContent = snap.compactMode ? '放剑·扫' : '收剑·防';
 
     if (r.minimapCanvas) {
       this.drawMinimap(r.minimapCanvas, snap);
@@ -1949,14 +2013,14 @@ export class UIManager {
     btnEl: HTMLButtonElement,
     maskEl: HTMLElement,
     ratio: number,
-    refSec: number,
+    remainSec: number,
     wasCooling: boolean
   ): boolean {
-    const isCooling = ratio > 0.01;
+    const isCooling = ratio > 0.01 && remainSec > 0.05;
     if (isCooling) {
       maskEl.style.display = 'flex';
       maskEl.style.setProperty('--cd-deg', `${Math.round(Math.min(1, ratio) * 360)}deg`);
-      maskEl.textContent = `${Math.ceil(ratio * refSec)}`;
+      maskEl.textContent = remainSec >= 1 ? `${Math.ceil(remainSec)}` : remainSec.toFixed(1);
     } else {
       maskEl.style.display = 'none';
       if (wasCooling) {

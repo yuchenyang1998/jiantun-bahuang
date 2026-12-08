@@ -3,6 +3,7 @@ import { getQuality } from '../config/qualities';
 import { getRealmByPower, REALMS } from '../config/realms';
 import { computeActiveSynergies, sumSynergyEffects, type SynergyConfig } from '../config/synergies';
 import { getCultivatorTextureKey, getSwordTextureKey } from '../graphics/TextureBakery';
+import { RENDER_DPR } from './renderScale';
 import type {
   AIPersonality,
   CharacterConfig,
@@ -53,6 +54,8 @@ export class CultivatorEntity implements CombatantView {
   public hp: number;
   public maxHp: number;
   public baseMaxHp: number;
+  public shieldHp = 0;
+  public shieldMaxHp = 0;
   public alive = true;
   public kills = 0;
   public swordsDevoured = 0;
@@ -124,6 +127,7 @@ export class CultivatorEntity implements CombatantView {
   private readonly auraSprite: Phaser.GameObjects.Image;
   private readonly vortexSprite: Phaser.GameObjects.Image;
   private readonly shieldGraphics: Phaser.GameObjects.Arc;
+  private readonly chillRingGraphics: Phaser.GameObjects.Arc;
   private readonly labelText: Phaser.GameObjects.Text;
   private readonly hpBarGfx: Phaser.GameObjects.Graphics;
   private readonly crownSprite: Phaser.GameObjects.Image;
@@ -131,6 +135,8 @@ export class CultivatorEntity implements CombatantView {
   private readonly swordSpawnPop = new Map<number, number>();
   private walkPhase = Math.random() * Math.PI * 2;
   private dashGhostTimer = 0;
+  private ambientFxTimer = 0;
+  private swordTrailTimer = 0;
   private readonly baseBodyScale: number;
 
   constructor(scene: Phaser.Scene, init: CultivatorInit) {
@@ -183,9 +189,16 @@ export class CultivatorEntity implements CombatantView {
 
     // Shield dome graphic
     this.shieldGraphics = scene.add
-      .arc(this.x, this.y, 64, 0, 360, false, 0x5ce6dc, 0.14)
-      .setStrokeStyle(3, 0x9cfcf4, 0.85)
+      .arc(this.x, this.y, 64, 0, 360, false, 0x5ce6dc, 0.16)
+      .setStrokeStyle(3.2, 0x9cfcf4, 0.92)
       .setDepth(16)
+      .setVisible(false);
+
+    // Visible frost-ring indicator when chilled/frozen by Ice blades or 千里冰封
+    this.chillRingGraphics = scene.add
+      .arc(this.x, this.y + 4, 34, 0, 360, false, 0x52f2ff, 0.16)
+      .setStrokeStyle(2.6, 0xa8fbff, 0.92)
+      .setDepth(15)
       .setVisible(false);
 
     // 2.5D upright Wulin hero avatar (high-res painted Guoman sprite)
@@ -207,6 +220,7 @@ export class CultivatorEntity implements CombatantView {
         color: this.isPlayer ? '#fff9dc' : this.isBoss ? '#ffe28c' : '#f0faf4',
         stroke: '#10261c',
         strokeThickness: 3.2,
+        resolution: RENDER_DPR,
       })
       .setOrigin(0.5, 1)
       .setDepth(22);
@@ -243,7 +257,19 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public get shieldActive(): boolean {
-    return this.shieldTimer > 0;
+    return this.shieldTimer > 0 && this.shieldHp > 0;
+  }
+
+  public get burstAtkBonus(): number {
+    return this.character?.burstAtkBonus ?? 0.42;
+  }
+
+  public get burstDefFactor(): number {
+    return this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 0.7 : 1;
+  }
+
+  public get immuneControl(): boolean {
+    return this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy';
   }
 
   public get thunderBonus(): number {
@@ -259,9 +285,10 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public get vampireBonus(): number {
+    const innate = this.character?.innateVampireBonus ?? 0;
     const burstVamp =
-      this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy' ? 0.55 : 0;
-    return this.baseVampireBonus + this.synergyEffects.vampireBonus + burstVamp;
+      this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy' ? 1.05 : 0;
+    return this.baseVampireBonus + this.synergyEffects.vampireBonus + innate + burstVamp;
   }
 
   public getBodyTextureKey(): string {
@@ -274,9 +301,16 @@ export class CultivatorEntity implements CombatantView {
 
   public get orbitSpeed(): number {
     const realmBonus = REALMS[this.realmIndex]?.orbitSpeedBonus ?? 0;
-    const chillFactor = this.chillTimer > 0 ? 0.62 : 1;
-    const burstFactor = this.burstTimer > 0 ? 1.85 : 1;
-    const frenzyFactor = this.frenzyTimer > 0 ? 1 + this.devourFrenzyBonus : 1;
+    const chillFactor = this.chillTimer > 0 && !this.immuneControl ? 0.5 : 1;
+    const burstFactor =
+      this.burstTimer > 0
+        ? this.character?.signatureId === 'thunder_blink'
+          ? 1.98
+          : this.character?.signatureId === 'crimson_frenzy'
+            ? 1.9
+            : 1.78
+        : 1;
+    const frenzyFactor = this.frenzyTimer > 0 ? 1 + Math.max(0.24, this.devourFrenzyBonus) : 1;
     const windFactor = this.windBoostTimer > 0 ? 1.32 : 1;
     const plazaFactor = this.plazaBuffActive ? 1.12 : 1;
     const synergyFactor = 1 + this.synergyEffects.orbitSpeedBonus;
@@ -296,12 +330,21 @@ export class CultivatorEntity implements CombatantView {
 
   public get effectiveMoveSpeed(): number {
     const realmBonus = REALMS[this.realmIndex]?.speedBonus ?? 0;
-    const chillFactor = this.chillTimer > 0 ? 0.66 : 1;
-    const frenzyFactor = this.frenzyTimer > 0 ? 1.24 : 1;
-    const windFactor = this.windBoostTimer > 0 ? 1.38 : 1;
+    const chillFactor = this.chillTimer > 0 && !this.immuneControl ? 0.46 : 1;
+    const burstMove = this.burstTimer > 0 ? 1.16 : 1;
+    const frenzyFactor = this.frenzyTimer > 0 ? 1.26 : 1;
+    const windFactor = this.windBoostTimer > 0 ? 1.45 : 1;
     // Slight nimble bonus when low sword count (allows retreat/kiting)
     const nimbleBonus = this.formation.swords.length <= 5 ? 1.09 : 1;
-    return (this.baseSpeed + realmBonus) * this.moveSpeedMult * chillFactor * frenzyFactor * windFactor * nimbleBonus;
+    return (
+      (this.baseSpeed + realmBonus) *
+      this.moveSpeedMult *
+      chillFactor *
+      burstMove *
+      frenzyFactor *
+      windFactor *
+      nimbleBonus
+    );
   }
 
   public healInSpring(dt: number): number {
@@ -323,7 +366,26 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public get effectiveMagnetRadius(): number {
-    return (this.magnetRange + this.formation.outerRadius * 0.45) * this.magnetMult;
+    const lotusBurstBoost =
+      this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 1.85 : 1;
+    return (this.magnetRange + this.formation.outerRadius * 0.45) * this.magnetMult * lotusBurstBoost;
+  }
+
+  public takeDirectDamage(rawDmg: number): { hpLost: number; shieldBlocked: number } {
+    if (!this.alive || rawDmg <= 0) return { hpLost: 0, shieldBlocked: 0 };
+    // Lin Qingxuan 青莲剑域 grants 30% damage reduction during ultimate
+    const lotusDef = this.burstTimer > 0 && this.character?.signatureId === 'lotus_heal' ? 0.7 : 1;
+    let remaining = rawDmg * lotusDef;
+    let shieldBlocked = 0;
+    if (this.shieldHp > 0) {
+      shieldBlocked = Math.min(this.shieldHp, remaining);
+      this.shieldHp = Math.max(0, this.shieldHp - shieldBlocked);
+      remaining -= shieldBlocked;
+    }
+    if (remaining > 0) {
+      this.hp -= remaining;
+    }
+    return { hpLost: remaining, shieldBlocked };
   }
 
   public getStatModifiers(): SwordStatModifiers {
@@ -492,7 +554,8 @@ export class CultivatorEntity implements CombatantView {
 
   public triggerBurst(): boolean {
     if (!this.alive || this.burstCd > 0) return false;
-    this.burstTimer = 2.8 * this.burstDurationMult;
+    const baseDur = this.character?.burstDurationSec ?? 2.8;
+    this.burstTimer = baseDur * this.burstDurationMult;
     this.burstCd = this.burstBaseCd * (this.character?.burstCooldownMult ?? 1);
     this.formation.recomputeLayout(this.getStatModifiers().radiusMult);
     this.formation.recomputeMetrics(this.getStatModifiers().radiusMult);
@@ -501,25 +564,28 @@ export class CultivatorEntity implements CombatantView {
 
   public triggerShield(): boolean {
     if (!this.alive || this.shieldCd > 0) return false;
-    this.shieldTimer = 3.0;
+    this.shieldTimer = 3.2;
+    this.shieldMaxHp = Math.round(this.maxHp * 0.45);
+    this.shieldHp = this.shieldMaxHp;
     this.shieldCd = this.shieldBaseCd * this.guardCdMult;
-    this.formation.refreshStats(this.getStatModifiers(), 0.22);
+    this.formation.refreshStats(this.getStatModifiers(), 0.26);
     return true;
   }
 
   public onKillEnemy(finalShowdown = false): void {
     this.kills += 1;
-    if (this.devourFrenzyBonus > 0) {
-      this.frenzyTimer = 5.0;
+    if (this.devourFrenzyBonus > 0 || this.character?.signatureId === 'crimson_frenzy') {
+      this.frenzyTimer = Math.max(this.frenzyTimer, this.character?.signatureId === 'crimson_frenzy' ? 4.2 : 5.0);
     }
     if (this.character?.signatureId === 'crimson_frenzy' && this.burstCd > 0) {
-      this.burstCd = Math.max(0, this.burstCd * 0.6);
+      this.burstCd = Math.max(0, this.burstCd * 0.5);
     }
     const baseHeal = finalShowdown ? 0.45 : 0.16;
     this.healHp(this.maxHp * (baseHeal + this.synergyEffects.killHealPct));
   }
 
   public applyChill(duration: number): void {
+    if (this.immuneControl) return;
     this.chillTimer = Math.max(this.chillTimer, duration);
   }
 
@@ -529,6 +595,7 @@ export class CultivatorEntity implements CombatantView {
   }
 
   public applyKnockback(kx: number, ky: number): void {
+    if (this.immuneControl) return;
     this.knockVx += kx;
     this.knockVy += ky;
   }
@@ -559,7 +626,13 @@ export class CultivatorEntity implements CombatantView {
     if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - cdDt);
     if (this.burstTimer > 0) this.burstTimer = Math.max(0, this.burstTimer - dt);
     if (this.burstCd > 0) this.burstCd = Math.max(0, this.burstCd - cdDt);
-    if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    if (this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+      if (this.shieldTimer <= 0) {
+        this.shieldHp = 0;
+        this.shieldMaxHp = 0;
+      }
+    }
     if (this.shieldCd > 0) this.shieldCd = Math.max(0, this.shieldCd - cdDt);
     if (this.chillTimer > 0) this.chillTimer = Math.max(0, this.chillTimer - dt);
     if (this.frenzyTimer > 0) this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
@@ -619,35 +692,39 @@ export class CultivatorEntity implements CombatantView {
     const tilt = moving ? stepWave * 0.095 : 0;
     const squash = moving ? Math.abs(stepWave) * 0.045 : stepWave * 0.015;
 
+    const isDemonMode = this.burstTimer > 0 && this.character?.signatureId === 'crimson_frenzy';
+    const demonScale = isDemonMode ? 1.24 : this.burstTimer > 0 ? 1.07 : 1;
+
     this.bodySprite.setPosition(this.x, this.y - 8 + bobY);
     this.bodySprite.rotation = Phaser.Math.Linear(this.bodySprite.rotation, tilt, dt * 14);
-    this.bodySprite.setScale(this.baseBodyScale * (1 - squash * 0.65), this.baseBodyScale * (1 + squash));
+    this.bodySprite.setScale(
+      this.baseBodyScale * demonScale * (1 - squash * 0.65),
+      this.baseBodyScale * demonScale * (1 + squash)
+    );
     if (this.vx < -10) {
       this.bodySprite.setFlipX(true);
     } else if (this.vx > 10) {
       this.bodySprite.setFlipX(false);
     }
 
-    if (this.hitFlashTimer > 0) {
-      this.bodySprite.setTintFill(0xffffff);
-    } else if (this.chillTimer > 0) {
-      this.bodySprite.setTint(0x9beeff);
-    } else {
-      this.bodySprite.clearTint();
-    }
-
-    // Spawn translucent dash or wind-boost afterimages!
-    if (this.dashTimer > 0 || (this.windBoostTimer > 0 && moving)) {
+    // Spawn translucent dash, demon-burst, or wind-boost afterimages!
+    if (this.dashTimer > 0 || isDemonMode || (this.windBoostTimer > 0 && moving)) {
       this.dashGhostTimer -= dt;
       if (this.dashGhostTimer <= 0) {
-        this.dashGhostTimer = this.dashTimer > 0 ? 0.045 : 0.11;
+        this.dashGhostTimer = this.dashTimer > 0 ? 0.045 : isDemonMode ? 0.095 : 0.11;
         const ghost = this.scene.add
           .image(this.bodySprite.x, this.bodySprite.y, this.bodySprite.texture.key)
           .setDepth(13)
           .setScale(this.bodySprite.scaleX, this.bodySprite.scaleY)
           .setFlipX(this.bodySprite.flipX)
-          .setAlpha(this.dashTimer > 0 ? 0.46 : 0.3)
-          .setTint(this.dashTimer > 0 ? (this.character?.primaryInt ?? 0x62eadc) : 0x7ef7e0);
+          .setAlpha(this.dashTimer > 0 ? 0.48 : isDemonMode ? 0.36 : 0.3)
+          .setTint(
+            isDemonMode
+              ? 0xff3b5c
+              : this.dashTimer > 0
+                ? (this.character?.primaryInt ?? 0x62eadc)
+                : 0x7ef7e0
+          );
         this.scene.tweens.add({
           targets: ghost,
           alpha: 0,
@@ -661,22 +738,97 @@ export class CultivatorEntity implements CombatantView {
       this.dashGhostTimer = 0;
     }
 
-    // Chill blue tint or frenzy red-gold tint
-    if (this.chillTimer > 0) {
-      this.bodySprite.setTint(0x7beeff);
+    // Unified priority tint: white hit flash > frost chill > crimson demon / frenzy
+    if (this.hitFlashTimer > 0) {
+      this.bodySprite.setTintFill(0xffffff);
+    } else if (this.chillTimer > 0) {
+      this.bodySprite.setTint(0x74ecff);
+    } else if (isDemonMode) {
+      this.bodySprite.setTint(0xff9ca6);
     } else if (this.frenzyTimer > 0) {
       this.bodySprite.setTint(0xffd27a);
     } else {
       this.bodySprite.clearTint();
     }
 
+    // Persistent Hero Ambient Aura Particles (gives every hero distinct visual presence!)
+    if (this.isPlayer || this.isBoss) {
+      this.ambientFxTimer -= dt;
+      if (this.ambientFxTimer <= 0) {
+        this.ambientFxTimer = this.burstTimer > 0 ? 0.075 : 0.19;
+        const ang = Math.random() * Math.PI * 2;
+        const r = 14 + Math.random() * (isDemonMode ? 38 : 26);
+        const px = this.x + Math.cos(ang) * r;
+        const py = this.y + Math.sin(ang) * r * 0.65 + 4;
+        const auraTint = this.isBoss
+          ? 0xff5268
+          : isDemonMode
+            ? 0xff3b52
+            : this.character?.primaryInt ?? 0x5ee8dc;
+        const mote = this.scene.add
+          .image(px, py, 'vfx_spark')
+          .setDepth(15)
+          .setScale(this.burstTimer > 0 ? 0.56 : 0.36)
+          .setAlpha(this.burstTimer > 0 ? 0.9 : 0.65)
+          .setTint(auraTint)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.scene.tweens.add({
+          targets: mote,
+          y: py - (18 + Math.random() * 18),
+          x: px + (Math.random() - 0.5) * 14,
+          alpha: 0,
+          scale: 0.06,
+          duration: 360 + Math.random() * 180,
+          onComplete: () => mote.destroy(),
+        });
+      }
+
+      // Live orbiting colored sword-qi trail sparks from elemental / high-tier blades!
+      if (this.formation.swords.length > 0) {
+        this.swordTrailTimer -= dt;
+        if (this.swordTrailTimer <= 0) {
+          this.swordTrailTimer = this.burstTimer > 0 ? 0.04 : 0.085;
+          const idx = Math.floor(Math.random() * this.formation.swords.length);
+          const sw = this.formation.swords[idx];
+          const sx = this.x + Math.cos(sw.angle) * (sw.radius + 14);
+          const sy = this.y + Math.sin(sw.angle) * (sw.radius + 14);
+          const trailColor =
+            sw.element === 'ice'
+              ? 0x52f2ff
+              : sw.element === 'fire'
+                ? 0xff6229
+                : sw.element === 'thunder'
+                  ? 0xb388ff
+                  : sw.element === 'vampire'
+                    ? 0xff3b7f
+                    : sw.quality >= 2
+                      ? getQuality(sw.quality).glowInt
+                      : this.character?.primaryInt ?? 0x7ef7e0;
+          const spark = this.scene.add
+            .image(sx, sy, 'vfx_spark')
+            .setDepth(9)
+            .setScale(0.32 + sw.quality * 0.05)
+            .setAlpha(0.75)
+            .setTint(trailColor)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          this.scene.tweens.add({
+            targets: spark,
+            alpha: 0,
+            scale: 0.05,
+            duration: 240,
+            onComplete: () => spark.destroy(),
+          });
+        }
+      }
+    }
+
     // Aura Bagua + spinning blade-wind vortex ring scale with formation radius
     const targetAuraScale = Math.max(0.45, (this.formation.outerRadius * 1.65) / 256);
     this.auraSprite.setPosition(this.x, this.y + 4);
-    this.auraSprite.rotation += dt * (0.45 + this.realmIndex * 0.12);
+    this.auraSprite.rotation += dt * (0.45 + this.realmIndex * 0.12 + (this.burstTimer > 0 ? 1.1 : 0));
     this.auraSprite.setScale(Phaser.Math.Linear(this.auraSprite.scaleX, targetAuraScale, dt * 4));
     this.auraSprite.setAlpha(
-      this.burstTimer > 0 ? 0.62 : this.isPlayer ? 0.36 + this.realmIndex * 0.04 : 0.2 + this.realmIndex * 0.04
+      this.burstTimer > 0 ? 0.72 : this.isPlayer ? 0.4 + this.realmIndex * 0.04 : 0.2 + this.realmIndex * 0.04
     );
 
     const targetVortexScale = Math.max(0.48, (this.formation.outerRadius * 1.95) / 256);
@@ -687,25 +839,41 @@ export class CultivatorEntity implements CombatantView {
       this.formation.swords.length === 0
         ? 0
         : this.burstTimer > 0
-          ? 0.78
+          ? 0.86
           : this.isPlayer
-            ? 0.44
+            ? 0.48
             : 0.24
     );
+    if (this.burstTimer > 0 && this.character) {
+      this.vortexSprite.setTint(this.character.primaryInt);
+    } else {
+      this.vortexSprite.clearTint();
+    }
 
-    // Shield dome
-    if (this.shieldTimer > 0) {
+    // Visible Energy Shield dome (only while shield HP remains!)
+    if (this.shieldActive) {
       this.shieldGraphics.setVisible(true).setPosition(this.x, this.y);
       this.shieldGraphics.setRadius(Math.max(48, this.formation.outerRadius * 0.92));
+      const shieldPulse = 0.72 + Math.sin(this.walkPhase * 1.2) * 0.2;
+      this.shieldGraphics.setStrokeStyle(3.2, this.character?.signatureId === 'frost_nova' ? 0x7ef7ff : 0xa6fcf4, shieldPulse);
     } else {
       this.shieldGraphics.setVisible(false);
     }
 
-    // Floating name + realm + crisp rounded capsule HP bar above 2.5D hero head
-    const barW = this.isBoss ? 72 : 52;
+    // Visible Ice Chill/Freeze ring around slowed targets
+    if (this.chillTimer > 0) {
+      this.chillRingGraphics.setVisible(true).setPosition(this.x, this.y + 4);
+      this.chillRingGraphics.setAlpha(Math.min(0.95, 0.45 + this.chillTimer * 0.25));
+    } else {
+      this.chillRingGraphics.setVisible(false);
+    }
+
+    // Floating name + realm + crisp rounded capsule HP & Energy Shield bar above 2.5D hero head
+    const barW = this.isBoss ? 72 : 54;
     const barH = this.isBoss ? 8 : 6.5;
     const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
-    const headOffset = this.isBoss ? 62 : 50;
+    const shieldRatio = this.shieldHp > 0 ? Math.max(0, Math.min(1, this.shieldHp / Math.max(1, this.maxHp))) : 0;
+    const headOffset = (this.isBoss ? 62 : 52) * (isDemonMode ? 1.15 : 1);
     this.labelText.setPosition(this.x, this.y - headOffset);
     this.labelText.setText(this.name);
 
@@ -720,7 +888,7 @@ export class CultivatorEntity implements CombatantView {
     const by = this.y - headOffset + 3;
     const fillColor = this.isPlayer ? 0x47e69b : this.isBoss ? 0xff3b5c : 0xff8a47;
     this.hpBarGfx.clear();
-    this.hpBarGfx.fillStyle(0x0d2117, 0.82);
+    this.hpBarGfx.fillStyle(0x0d2117, 0.84);
     this.hpBarGfx.fillRoundedRect(bx - 1, by - 1, barW + 2, barH + 2, 4);
     if (hpRatio > 0.01) {
       const fw = Math.max(4, barW * hpRatio);
@@ -730,10 +898,18 @@ export class CultivatorEntity implements CombatantView {
       this.hpBarGfx.fillStyle(0xffffff, 0.32);
       this.hpBarGfx.fillRoundedRect(bx + 1, by + 0.8, Math.max(2, fw - 2), barH * 0.36, 1.5);
     }
-    this.hpBarGfx.lineStyle(1, this.isPlayer ? 0xffe49c : 0x10261c, 0.78);
+    // MOBA-style bright cyan-white Energy Shield Bar overlay right on the HP capsule!
+    if (shieldRatio > 0.01) {
+      const sw = Math.max(4, Math.min(barW, barW * shieldRatio));
+      this.hpBarGfx.fillStyle(0x7ef6ff, 0.94);
+      this.hpBarGfx.fillRoundedRect(bx + barW - sw, by, sw, barH, 3);
+      this.hpBarGfx.fillStyle(0xffffff, 0.55);
+      this.hpBarGfx.fillRoundedRect(bx + barW - sw + 1, by + 0.8, Math.max(2, sw - 2), barH * 0.4, 1.5);
+    }
+    this.hpBarGfx.lineStyle(1, shieldRatio > 0.01 ? 0x9cfcff : this.isPlayer ? 0xffe49c : 0x10261c, 0.88);
     this.hpBarGfx.strokeRoundedRect(bx - 1, by - 1, barW + 2, barH + 2, 4);
 
-    // Sync & position orbiting sword sprites in a radial blooming chrysanthemum formation!
+    // Sync & position orbiting 2x HiDPI colored sword sprites in radial chrysanthemum formation!
     this.syncSwordSprites();
     for (let i = 0; i < this.formation.swords.length; i++) {
       const s = this.formation.swords[i];
@@ -758,7 +934,7 @@ export class CultivatorEntity implements CombatantView {
           popMult = 1 + (nextPop / 0.18) * 0.48;
         }
       }
-      sprite.setScale(0.46 * qCfg.scale * stackBoost * popMult);
+      sprite.setScale(0.29 * qCfg.scale * stackBoost * popMult);
 
       if (s.hitFlash > 0) {
         sprite.setTintFill(0xffffff);
@@ -815,6 +991,7 @@ export class CultivatorEntity implements CombatantView {
     this.auraSprite.destroy();
     this.vortexSprite.destroy();
     this.shieldGraphics.destroy();
+    this.chillRingGraphics.destroy();
     this.labelText.destroy();
     this.hpBarGfx.destroy();
     this.crownSprite.destroy();

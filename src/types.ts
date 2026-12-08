@@ -78,11 +78,21 @@ export interface CharacterConfig {
   id: string;
   name: string;
   epithet: string;
+  roleTag: string;
+  tierLabel: string;
   desc: string;
   passiveTitle: string;
   passiveDesc: string;
   signatureId: CharacterSignatureId;
   signatureDesc: string;
+  ultimateName: string;
+  ultimateShort: string;
+  ultimateDesc: string;
+  dashName: string;
+  shieldName: string;
+  burstAtkBonus: number;
+  burstDurationSec: number;
+  innateVampireBonus?: number;
   primaryHex: string;
   primaryInt: number;
   accentHex: string;
@@ -281,6 +291,7 @@ export interface HudSnapshot {
   visualSwordCount: number;
   hp: number;
   maxHp: number;
+  shieldHp: number;
   realmName: string;
   realmIndex: number;
   realmColor: string;
@@ -294,10 +305,15 @@ export interface HudSnapshot {
   safeZoneShrinking: boolean;
   inDangerZone: boolean;
   dashCdRatio: number;
+  dashCdSec: number;
   burstCdRatio: number;
+  burstCdSec: number;
   burstActive: boolean;
+  burstRemainSec: number;
   shieldActive: boolean;
   shieldCdRatio: number;
+  shieldCdSec: number;
+  shieldRemainSec: number;
   compactMode: boolean;
   finalShowdown: boolean;
   fps: number;
@@ -307,7 +323,7 @@ export interface HudSnapshot {
   topQualityTier: QualityTier;
   talentsCount: number;
   activeSynergies: Array<{ id: string; name: string; short: string; color: string; desc: string }>;
-  activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza'; label: string; color: string }>;
+  activeBuffs: Array<{ id: 'wind' | 'spring' | 'plaza' | 'burst' | 'shield' | 'frenzy'; label: string; color: string }>;
   minimap: MinimapSnapshot;
 }
 

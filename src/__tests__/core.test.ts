@@ -241,4 +241,63 @@ describe('Cloud Save Validation & Security', () => {
 
     expect(compactLoss).toBeLessThan(normalLoss);
   });
+
+  it('absorbs direct body damage with Energy Shield pool before reducing HP', () => {
+    const attacker = makeCombatant('atk_shield', 0, 0);
+    const defender = makeCombatant('def_shield', 48, 0, {
+      hp: 100,
+      maxHp: 100,
+      shieldHp: 60,
+      shieldActive: true,
+    });
+    attacker.formation.addSword(3, 'standard', defaultMods);
+    attacker.formation.swords[0].angle = 0;
+    attacker.formation.swords[0].radius = 48;
+
+    const res = { fx: [] as any[], kills: [] as any[] };
+    resolvePairCombat(attacker, defender, res);
+    expect(defender.shieldHp).toBeLessThan(60);
+    expect(defender.hp).toBe(100);
+    expect(res.fx.some((ev) => ev.type === 'bodyHit' && (ev.shieldBlocked ?? 0) > 0)).toBe(true);
+  });
+
+  it('prevents ice chill and heavy knockback when immuneControl is active', () => {
+    const attacker = makeCombatant('atk_cc', 0, 0);
+    let chilled = false;
+    let knocked = false;
+    const defender = makeCombatant('def_cc', 100, 0, {
+      immuneControl: true,
+      applyChill: () => {
+        chilled = true;
+      },
+      applyKnockback: () => {
+        knocked = true;
+      },
+    });
+    attacker.formation.addSword(2, 'ice', defaultMods);
+    attacker.formation.addSword(2, 'heavy', defaultMods);
+    defender.formation.addSword(2, 'standard', defaultMods);
+    defender.formation.addSword(2, 'standard', defaultMods);
+    attacker.formation.swords[0].angle = 0;
+    attacker.formation.swords[0].radius = 50;
+    attacker.formation.swords[1].angle = 0;
+    attacker.formation.swords[1].radius = 50;
+    defender.formation.swords[0].angle = Math.PI;
+    defender.formation.swords[0].radius = 50;
+    defender.formation.swords[1].angle = Math.PI;
+    defender.formation.swords[1].radius = 50;
+
+    resolvePairCombat(attacker, defender, { fx: [], kills: [] });
+    expect(chilled).toBe(false);
+    expect(knocked).toBe(false);
+  });
+
+  it('scales hero ultimate kits and starting blade tiers cleanly across unlock cost', () => {
+    const sorted = [...CHARACTERS].sort((a, b) => a.cost - b.cost);
+    const ultNames = new Set(sorted.map((c) => c.ultimateName));
+    expect(ultNames.size).toBe(CHARACTERS.length);
+    const maxTier = (c: (typeof CHARACTERS)[number]) => Math.max(...c.startingSwords.map((s) => s.quality));
+    expect(maxTier(sorted[sorted.length - 1])).toBeGreaterThan(maxTier(sorted[0]));
+    expect(sorted[sorted.length - 1].burstAtkBonus).toBeGreaterThan(sorted[0].burstAtkBonus);
+  });
 });

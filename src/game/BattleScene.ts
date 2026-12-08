@@ -16,6 +16,7 @@ import { resolvePairCombat, type CombatStepResult } from './CombatResolver';
 import { CultivatorEntity } from './CultivatorEntity';
 import { gameBridge, type StartMatchPayload } from './GameBridge';
 import { PerfMonitor } from './PerfMonitor';
+import { RENDER_DPR } from './renderScale';
 import { SpatialGrid } from './SpatialGrid';
 import { VirtualJoystick } from './VirtualJoystick';
 
@@ -121,6 +122,7 @@ export class BattleScene extends Phaser.Scene {
   private rainDrops: SwordRainDrop[] = [];
   private swordRainTimer = 0;
   private swordRainTick = 0;
+  private crimsonBurnTick = 0;
   private finalShowdownActive = false;
   private breakthroughRealmIndex = 0;
   private breakthroughRerollsLeft = 0;
@@ -255,6 +257,7 @@ export class BattleScene extends Phaser.Scene {
         color: '#ffe88c',
         stroke: '#10281c',
         strokeThickness: 3.5,
+        resolution: RENDER_DPR,
       })
       .setOrigin(0.5)
       .setDepth(20)
@@ -267,17 +270,17 @@ export class BattleScene extends Phaser.Scene {
     this.arenaOverlay = this.add.graphics().setDepth(3);
     this.edgeIndicators = this.add.graphics().setScrollFactor(0).setDepth(180);
 
-    // Pre-allocate 8 crisp pooled labels for off-screen enemy & treasure radar badges
+    // Pre-allocate 8 crisp Retina-resolution pooled labels for off-screen enemy & treasure radar badges
     this.indicatorLabels = [];
     for (let i = 0; i < 8; i++) {
       const mainText = this.add
         .text(0, 0, '', {
           fontFamily: '"PingFang SC", "Hiragino Sans GB", sans-serif',
-          fontSize: '10px',
+          fontSize: `${Math.round(10 * RENDER_DPR)}px`,
           fontStyle: 'bold',
           color: '#fffdf5',
           stroke: '#0d261a',
-          strokeThickness: 2.5,
+          strokeThickness: 2.5 * RENDER_DPR,
         })
         .setOrigin(0.5)
         .setScrollFactor(0)
@@ -287,11 +290,11 @@ export class BattleScene extends Phaser.Scene {
       const distText = this.add
         .text(0, 0, '', {
           fontFamily: '"PingFang SC", sans-serif',
-          fontSize: '9px',
+          fontSize: `${Math.round(9 * RENDER_DPR)}px`,
           fontStyle: 'bold',
           color: '#fff6d6',
           stroke: '#0d261a',
-          strokeThickness: 2.5,
+          strokeThickness: 2.5 * RENDER_DPR,
         })
         .setOrigin(0.5)
         .setScrollFactor(0)
@@ -459,6 +462,7 @@ export class BattleScene extends Phaser.Scene {
           color: '#a8ffea',
           stroke: '#0d2e24',
           strokeThickness: 3,
+          resolution: RENDER_DPR,
         })
         .setOrigin(0.5)
         .setDepth(19)
@@ -629,7 +633,7 @@ export class BattleScene extends Phaser.Scene {
 
     // Position camera so the showcase sits cleanly in the open middle-upper stage above the home bottom deck
     this.cameras.main.stopFollow();
-    this.cameras.main.setZoom(0.92);
+    this.cameras.main.setZoom(0.92 * RENDER_DPR);
     this.cameras.main.centerOn(0, 62);
 
     this.centerBagua.setAlpha(0.2).setTint(0xfff2c2);
@@ -668,7 +672,7 @@ export class BattleScene extends Phaser.Scene {
         const sprite = this.add
           .image(0, 0, getSwordTextureKey(q, el))
           .setDepth(10 + ringIdx)
-          .setScale(0.46 * getQuality(q).scale);
+          .setScale(0.29 * getQuality(q).scale);
         const stagger = ringIdx % 2 === 1 ? Math.PI / ringSpec.count : 0;
         this.lobbySwords.push({
           sprite,
@@ -738,6 +742,7 @@ export class BattleScene extends Phaser.Scene {
     this.killStreakTimer = 0;
     this.swordRainTimer = 0;
     this.swordRainTick = 0;
+    this.crimsonBurnTick = 0;
     this.finalShowdownActive = false;
     this.breakthroughRerollsLeft = 0;
     this.lastBreakthroughIds = [];
@@ -876,7 +881,7 @@ export class BattleScene extends Phaser.Scene {
     const sprite = this.add
       .image(sx, sy, getSwordTextureKey(quality, element))
       .setDepth(6 + Math.min(3, quality))
-      .setScale(0.42 * qCfg.scale)
+      .setScale(0.27 * qCfg.scale)
       .setRotation(Math.random() * Math.PI * 2);
 
     let glowSprite: Phaser.GameObjects.Image | undefined;
@@ -961,32 +966,34 @@ export class BattleScene extends Phaser.Scene {
     const vec = this.joystick?.getVector() ?? { x: 0, y: 0 };
     if (this.player.triggerDash(vec.x, vec.y)) {
       soundEngine.playDash();
-      const isFemale = this.player.character?.id === 'su_hanyue';
+      const ch = this.player.character;
+      const isFemale = ch?.id === 'su_hanyue';
       soundEngine.playVoice(isFemale ? 'skill_dash_f' : 'skill_dash_m', 2, 2600);
       soundEngine.vibrate(15);
-      this.spawnShockwave(this.player.x, this.player.y, 0x62e8dc, 1.15);
+      this.spawnShockwave(this.player.x, this.player.y, ch?.primaryInt ?? 0x62e8dc, 1.3);
 
-      // Lei Zhenzi signature: 雷闪天罚 — strike up to 2 nearby enemies with lightning arcs on dash!
-      if (this.player.character?.signatureId === 'thunder_blink') {
+      // Lei Zhenzi signature: 雷闪天罚 — strike up to 3 nearby enemies with chain lightning on dash!
+      if (ch?.signatureId === 'thunder_blink') {
         const showDmg = saveManager.get().settings.showDamageNumbers;
         const targets = this.cultivators
-          .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 330)
+          .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 360)
           .sort(
             (a, b) =>
               Math.hypot(a.x - this.player!.x, a.y - this.player!.y) -
               Math.hypot(b.x - this.player!.x, b.y - this.player!.y)
           )
-          .slice(0, 2);
-        const baseDmg = 22 + this.player.realmIndex * 8;
+          .slice(0, 3);
+        const baseDmg = 28 + this.player.realmIndex * 10;
         for (const t of targets) {
           if (!this.matchRunning || !t.alive) break;
-          const def = (t.shieldActive ? 0.5 : 1) * (t.compactMode ? 0.78 : 1);
-          const dmg = Math.max(8, Math.round(baseDmg * def));
+          const def = (t.shieldActive ? 0.55 : 1) * (t.compactMode ? 0.78 : 1);
+          const dmg = Math.max(10, Math.round(baseDmg * def));
           this.spawnLightningArc(this.player.x, this.player.y, t.x, t.y);
-          t.hp -= dmg;
+          this.spawnSparkBurst(t.x, t.y, 0xb388ff, 8);
+          t.takeDirectDamage(dmg);
           t.triggerHitFlash();
           if (showDmg) {
-            this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#b894ff');
+            this.spawnDamageText(t.x, t.y - 24, `⚡-${dmg}`, '#c6a4ff');
           }
           if (t.hp <= 0 && t.alive) {
             t.alive = false;
@@ -999,49 +1006,169 @@ export class BattleScene extends Phaser.Scene {
 
   private handlePlayerBurst(): void {
     if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
-    if (this.player.triggerBurst()) {
-      soundEngine.playSkillBurst();
-      const isFemale = this.player.character?.id === 'su_hanyue';
-      const isCrimson = this.player.character?.signatureId === 'crimson_frenzy';
-      soundEngine.playVoice(isFemale ? 'skill_burst_f' : 'skill_burst_m', 3, 1200);
-      soundEngine.vibrate([22, 20, 28]);
-      this.cameras.main.shake(180, 0.006);
-      const burstColor = isCrimson ? 0xff4d6d : 0xffd859;
-      this.spawnShockwave(this.player.x, this.player.y, burstColor, 2.4);
-      // Emit radial sword-qi slash arcs + 6 piercing long-range flying-blade qi bolts!
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        this.spawnSlashVfx(
-          this.player.x + Math.cos(a) * 55,
-          this.player.y + Math.sin(a) * 55,
-          a,
-          burstColor
+    if (!this.player.triggerBurst()) return;
+
+    const ch = this.player.character;
+    const sig = ch?.signatureId ?? 'lotus_heal';
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+    soundEngine.playSkillBurst();
+    soundEngine.playVoice(ch?.id === 'su_hanyue' ? 'skill_burst_f' : 'skill_burst_m', 3, 1200);
+    soundEngine.vibrate([26, 20, 36]);
+
+    const burstColor = ch?.primaryInt ?? 0xffd859;
+    this.cameras.main.shake(sig === 'thunder_blink' || sig === 'crimson_frenzy' ? 240 : 180, 0.0075);
+    this.spawnShockwave(this.player.x, this.player.y, burstColor, sig === 'frost_nova' ? 3.8 : 2.9);
+
+    // MOBA-style hero ultimate callout!
+    if (ch) {
+      gameBridge.emit('toast', {
+        text: `${ch.ultimateName}！`,
+        subtext:
+          sig === 'lotus_heal'
+            ? '回血+25% · 减伤30% · 强力吸剑'
+            : sig === 'frost_nova'
+              ? '360范围冰封减速60% · 八方冰锥'
+              : sig === 'thunder_blink'
+                ? '5道天雷轰顶 · 召唤2把天品雷剑'
+                : '血狱魔神 · 攻+75% · 32%吸血 · 免控',
+        accent: ch.primaryHex,
+      });
+    }
+
+    // Radial slash ring
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.spawnSlashVfx(this.player.x + Math.cos(a) * 58, this.player.y + Math.sin(a) * 58, a, burstColor);
+    }
+
+    if (sig === 'lotus_heal') {
+      // 林青玄 · 青莲剑域: Instant 25% heal + emerald lotus double ring + 6 piercing jade sword-qi waves
+      const healAmt = Math.round(this.player.maxHp * 0.25);
+      this.player.healHp(healAmt);
+      this.spawnShockwave(this.player.x, this.player.y, 0x62f5c0, 2.2);
+      this.spawnDamageText(this.player.x, this.player.y - 34, `🌿+${healAmt}`, '#62f5c0');
+      this.emitBurstProjectiles([-0.82, -0.44, -0.14, 0.14, 0.44, 0.82], 30 + this.player.realmIndex * 11, 760, 0x4ef0d4);
+    } else if (sig === 'frost_nova') {
+      // 苏寒月 · 千里冰封: Giant 360px frost explosion freezing/slowing all enemies for 3.2s + 8 piercing ice spears!
+      this.spawnShockwave(this.player.x, this.player.y, 0xa8f8ff, 4.4);
+      this.spawnSparkBurst(this.player.x, this.player.y, 0x5cf0ff, 20);
+      const novaDmg = 34 + this.player.realmIndex * 12;
+      for (const t of this.cultivators) {
+        if (!this.matchRunning) break;
+        if (!t.alive || t.isPlayer) continue;
+        const d = Math.hypot(t.x - this.player.x, t.y - this.player.y);
+        if (d <= 360) {
+          const def = (t.shieldActive ? 0.55 : 1) * (t.compactMode ? 0.78 : 1);
+          const dmg = Math.max(12, Math.round(novaDmg * def));
+          t.applyChill(3.2);
+          t.takeDirectDamage(dmg);
+          t.triggerHitFlash();
+          this.spawnSparkBurst(t.x, t.y, 0x7ef7ff, 10);
+          if (showDmg) {
+            this.spawnDamageText(t.x, t.y - 26, `❄️-${dmg}`, '#8ceeff');
+          }
+          if (t.hp <= 0 && t.alive) {
+            t.alive = false;
+            this.handleCultivatorDeath(t, this.player);
+          }
+        }
+      }
+      this.emitBurstProjectiles(
+        [-1.05, -0.75, -0.45, -0.15, 0.15, 0.45, 0.75, 1.05],
+        28 + this.player.realmIndex * 10,
+        790,
+        0x5cf0ff
+      );
+    } else if (sig === 'thunder_blink') {
+      // 雷震子 · 九霄天雷劫: 5 vertical sky lightning pillars locking onto enemies + summon 2 Tier-4 thunder swords!
+      const enemies = this.cultivators
+        .filter((c) => c.alive && !c.isPlayer && Math.hypot(c.x - this.player!.x, c.y - this.player!.y) <= 460)
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - this.player!.x, a.y - this.player!.y) -
+            Math.hypot(b.x - this.player!.x, b.y - this.player!.y)
         );
+      const strikeDmg = 42 + this.player.realmIndex * 14;
+      for (let k = 0; k < 5; k++) {
+        if (!this.matchRunning) break;
+        const target = enemies[k % Math.max(1, enemies.length)];
+        const tx = target && target.alive ? target.x : this.player.x + Math.cos((k / 5) * Math.PI * 2) * 180;
+        const ty = target && target.alive ? target.y : this.player.y + Math.sin((k / 5) * Math.PI * 2) * 180;
+        this.spawnSkyLightningPillar(tx, ty);
+        for (const t of this.cultivators) {
+          if (!this.matchRunning || !t.alive || t.isPlayer) continue;
+          if (Math.hypot(t.x - tx, t.y - ty) <= 86) {
+            const def = (t.shieldActive ? 0.55 : 1) * (t.compactMode ? 0.78 : 1);
+            const dmg = Math.max(14, Math.round(strikeDmg * def));
+            t.takeDirectDamage(dmg);
+            t.triggerHitFlash();
+            if (showDmg) {
+              this.spawnDamageText(t.x, t.y - 28, `⚡-${dmg}`, '#d2b4ff');
+            }
+            if (t.hp <= 0 && t.alive) {
+              t.alive = false;
+              this.handleCultivatorDeath(t, this.player);
+            }
+          }
+        }
       }
-      const fanOffsets = [-0.82, -0.44, -0.14, 0.14, 0.44, 0.82];
-      const projDmg = 26 + this.player.realmIndex * 10;
-      const projSpeed = 740;
-      for (const off of fanOffsets) {
-        const a = this.playerHeadingAngle + off;
-        const sprite = this.add
-          .image(this.player.x + Math.cos(a) * 42, this.player.y + Math.sin(a) * 42, 'vfx_slash')
-          .setDepth(17)
-          .setScale(1.18, 0.85)
-          .setRotation(a + Math.PI / 2)
-          .setTint(burstColor)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        this.projectiles.push({
-          x: sprite.x,
-          y: sprite.y,
-          vx: Math.cos(a) * projSpeed,
-          vy: Math.sin(a) * projSpeed,
-          ownerId: this.player.id,
-          damage: projDmg,
-          ttl: 0.65,
-          hitIds: new Set<string>(),
-          sprite,
-        });
+      // Summon 2 Tian-tier (Tier 4) Nine-Heavens Thunder Swords right into formation!
+      saveManager.recordDiscovery(4, 'thunder');
+      let latestRealmUp: number | null = null;
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const res = this.player.addSword(4, 'thunder', 1);
+        if (res.realmUp !== null) latestRealmUp = res.realmUp;
+        for (const syn of res.newSynergies) {
+          this.spawnShockwave(this.player.x, this.player.y, 0xffe48c, 2.2);
+          gameBridge.emit('toast', {
+            text: `羁绊激活 · ${syn.name}`,
+            subtext: syn.desc,
+            accent: syn.color,
+          });
+        }
       }
+      this.spawnDamageText(this.player.x, this.player.y - 36, '⚡唤剑+2天品雷剑', '#c4a6ff');
+      this.emitBurstProjectiles([-0.75, -0.42, -0.14, 0.14, 0.42, 0.75], 30 + this.player.realmIndex * 11, 820, 0xb388ff);
+      if (latestRealmUp !== null && this.matchRunning) {
+        this.triggerPlayerBreakthrough(latestRealmUp);
+      }
+    } else {
+      // 赤渊 · 修罗血狱: Demon transformation + 8 crimson-gold wide blood slashes + ongoing AoE burn aura!
+      this.crimsonBurnTick = 0.25;
+      this.spawnShockwave(this.player.x, this.player.y, 0xff2b54, 3.6);
+      this.spawnSparkBurst(this.player.x, this.player.y, 0xff5a36, 22);
+      this.spawnDamageText(this.player.x, this.player.y - 38, '🔥修罗降临！', '#ff6278');
+      this.emitBurstProjectiles(
+        [-1.12, -0.8, -0.48, -0.16, 0.16, 0.48, 0.8, 1.12],
+        36 + this.player.realmIndex * 13,
+        780,
+        0xff445e
+      );
+    }
+  }
+
+  private emitBurstProjectiles(fanOffsets: number[], projDmg: number, projSpeed: number, tint: number): void {
+    if (!this.player) return;
+    for (const off of fanOffsets) {
+      const a = this.playerHeadingAngle + off;
+      const sprite = this.add
+        .image(this.player.x + Math.cos(a) * 44, this.player.y + Math.sin(a) * 44, 'vfx_slash')
+        .setDepth(17)
+        .setScale(1.32, 0.92)
+        .setRotation(a + Math.PI / 2)
+        .setTint(tint)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.projectiles.push({
+        x: sprite.x,
+        y: sprite.y,
+        vx: Math.cos(a) * projSpeed,
+        vy: Math.sin(a) * projSpeed,
+        ownerId: this.player.id,
+        damage: projDmg,
+        ttl: 0.72,
+        hitIds: new Set<string>(),
+        sprite,
+      });
     }
   }
 
@@ -1050,9 +1177,15 @@ export class BattleScene extends Phaser.Scene {
     const isCompact = this.player.toggleCompactMode();
     soundEngine.playUiClick();
     soundEngine.vibrate(12);
-    this.spawnShockwave(this.player.x, this.player.y, isCompact ? 0xffd859 : 0x5ee8dc, isCompact ? 1.15 : 1.75);
+    this.spawnShockwave(this.player.x, this.player.y, isCompact ? 0xffd859 : 0x5ee8dc, isCompact ? 1.25 : 1.9);
+    this.spawnDamageText(
+      this.player.x,
+      this.player.y - 34,
+      isCompact ? '🛡️收剑·减伤24% 攻速↑' : '⚔️放剑·大范围扫荡',
+      isCompact ? '#ffe066' : '#7ef7e0'
+    );
     gameBridge.emit('toast', {
-      text: isCompact ? '聚阵护体 · 转速+35% 减伤22%' : '散阵御剑 · 广域扫荡',
+      text: isCompact ? '收剑聚阵 · 减伤24% 转速+35%' : '放剑散阵 · 广域扫荡',
       accent: isCompact ? '#ffe066' : '#7ef7e0',
     });
   }
@@ -1061,33 +1194,41 @@ export class BattleScene extends Phaser.Scene {
     if (!this.matchRunning || this.matchPaused || !this.player?.alive) return;
     if (this.player.triggerShield()) {
       soundEngine.playShield();
-      const isFemale = this.player.character?.id === 'su_hanyue';
+      const ch = this.player.character;
+      const isFemale = ch?.id === 'su_hanyue';
       soundEngine.playVoice(isFemale ? 'skill_shield_f' : 'skill_shield_m', 3, 1400);
-      soundEngine.vibrate(20);
-      this.spawnShockwave(this.player.x, this.player.y, 0x7be8ff, 1.6);
+      soundEngine.vibrate(22);
+      this.spawnShockwave(this.player.x, this.player.y, 0x7be8ff, 2.0);
+      this.spawnDamageText(this.player.x, this.player.y - 34, `🛡️护盾 +${Math.round(this.player.shieldHp)}`, '#8cf8ff');
 
-      // Su Hanyue signature: 霜月冰环 — frost nova chills & knocks back nearby enemies on Shield!
-      if (this.player.character?.signatureId === 'frost_nova') {
-        const showDmg = saveManager.get().settings.showDamageNumbers;
-        this.spawnShockwave(this.player.x, this.player.y, 0x9ef6ff, 3.1);
-        const baseDmg = 16 + this.player.realmIndex * 6;
-        for (const t of this.cultivators) {
-          if (!this.matchRunning) break;
-          if (!t.alive || t.isPlayer) continue;
-          const dx = t.x - this.player.x;
-          const dy = t.y - this.player.y;
-          const d = Math.hypot(dx, dy);
-          if (d <= 290) {
-            const def = (t.shieldActive ? 0.5 : 1) * (t.compactMode ? 0.78 : 1);
-            const dmg = Math.max(6, Math.round(baseDmg * def));
-            t.applyChill(2.2);
-            t.hp -= dmg;
+      const showDmg = saveManager.get().settings.showDamageNumbers;
+      const isFrost = ch?.signatureId === 'frost_nova';
+      const pulseRadius = isFrost ? 320 : 200;
+      if (isFrost) {
+        this.spawnShockwave(this.player.x, this.player.y, 0x9ef6ff, 3.4);
+      }
+
+      // Universal close-range barrier knockback (plus Su Hanyue's 2.6s Frost Nova chill & damage!)
+      const frostDmg = 20 + this.player.realmIndex * 8;
+      for (const t of this.cultivators) {
+        if (!this.matchRunning) break;
+        if (!t.alive || t.isPlayer) continue;
+        const dx = t.x - this.player.x;
+        const dy = t.y - this.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= pulseRadius) {
+          if (d > 1) {
+            t.applyKnockback((dx / d) * (isFrost ? 230 : 185), (dy / d) * (isFrost ? 230 : 185));
+          }
+          if (isFrost) {
+            const def = (t.shieldActive ? 0.55 : 1) * (t.compactMode ? 0.78 : 1);
+            const dmg = Math.max(8, Math.round(frostDmg * def));
+            t.applyChill(2.6);
+            t.takeDirectDamage(dmg);
             t.triggerHitFlash();
-            if (d > 1) {
-              t.applyKnockback((dx / d) * 190, (dy / d) * 190);
-            }
+            this.spawnSparkBurst(t.x, t.y, 0x7ef7ff, 8);
             if (showDmg) {
-              this.spawnDamageText(t.x, t.y - 22, `-${dmg}`, '#8ceeff');
+              this.spawnDamageText(t.x, t.y - 22, `❄️-${dmg}`, '#8ceeff');
             }
             if (t.hp <= 0 && t.alive) {
               t.alive = false;
@@ -1202,7 +1343,7 @@ export class BattleScene extends Phaser.Scene {
           if (c.dangerDamageTick >= 0.45) {
             c.dangerDamageTick = 0;
             const stormDmg = 9 + this.zonePhase * 5;
-            c.hp -= stormDmg;
+            c.takeDirectDamage(stormDmg);
             if (c.isPlayer) {
               this.spawnDamageText(c.x, c.y - 24, `-${stormDmg}`, '#ff5e78');
             }
@@ -1231,10 +1372,11 @@ export class BattleScene extends Phaser.Scene {
     // 6. Update ground swords (homing devour arcs + magnet pickup)
     this.updateGroundSwords(dt);
 
-    // 7. Update landmarks, persistent map hotspots, sword-qi projectiles & sword rain
+    // 7. Update landmarks, persistent map hotspots, sword-qi projectiles, crimson aura & sword rain
     this.updateLandmarks(dt);
     this.updateMapHotspots(dt);
     this.updateProjectiles(dt);
+    this.updateCrimsonBurnAura(dt);
     this.updateSwordRain(dt);
 
     // 8. Respawn ambient wild swords steadily
@@ -1294,13 +1436,36 @@ export class BattleScene extends Phaser.Scene {
         this.spawnSparkBurst(ev.x, ev.y, qColor, Math.max(3, Math.round(7 * pScale)));
       } else if (ev.type === 'thunder' && ev.x2 !== undefined && ev.y2 !== undefined) {
         this.spawnLightningArc(ev.x, ev.y, ev.x2, ev.y2);
+      } else if (ev.type === 'iceHit') {
+        if (Math.random() <= pScale) {
+          this.spawnSparkBurst(ev.x, ev.y, 0x62f4ff, Math.max(3, Math.round(5 * pScale)));
+        }
+      } else if (ev.type === 'fireHit') {
+        if (Math.random() <= pScale) {
+          this.spawnSparkBurst(ev.x, ev.y, 0xff6b2b, Math.max(3, Math.round(5 * pScale)));
+        }
+      } else if (ev.type === 'heavyHit') {
+        if (Math.random() <= pScale * 0.7) {
+          this.spawnShockwave(ev.x, ev.y, 0xffd04d, 0.72);
+        }
+      } else if (ev.type === 'vampireOrb' && ev.x2 !== undefined && ev.y2 !== undefined) {
+        this.spawnVampireOrb(ev.x, ev.y, ev.x2, ev.y2);
+        if (showDmg && ev.damage && ev.damage >= 4 && ev.involvesPlayer) {
+          this.spawnDamageText(ev.x2, ev.y2 - 22, `+${ev.damage}`, '#6bffb8');
+        }
       } else if (ev.type === 'bodyHit') {
         if (ev.involvesPlayer) {
           soundEngine.playClash(1.4);
           this.cameras.main.shake(80, 0.003);
         }
         if (showDmg && ev.damage && ev.involvesPlayer) {
-          this.spawnDamageText(ev.x, ev.y - 16, `-${ev.damage}`, ev.color === 0xff4d6d ? '#ff627d' : '#ffe07d');
+          const isBlocked = (ev.shieldBlocked ?? 0) > 0;
+          this.spawnDamageText(
+            ev.x,
+            ev.y - 16,
+            isBlocked ? `盾-${ev.damage}` : `-${ev.damage}`,
+            isBlocked ? '#7ef6ff' : ev.color === 0xff4d6d ? '#ff627d' : '#ffe07d'
+          );
         }
       }
     }
@@ -1504,11 +1669,12 @@ export class BattleScene extends Phaser.Scene {
                 this.spawnShockwave(collector.x, collector.y, 0xfff4c2, 2.3);
                 this.spawnDamageText(collector.x, collector.y - 36, `凝练 · ${qCfg.name}!`, qCfg.colorHex);
               }
-              // Lin Qingxuan signature: 青莲聚灵 — heal 8% max HP on every 4-in-1 synthesis!
+              // Lin Qingxuan signature: 青莲聚灵 — heal 10% max HP on every 4-in-1 synthesis!
               if (collector.character?.signatureId === 'lotus_heal') {
-                const healAmt = Math.round(collector.maxHp * 0.08);
+                const healAmt = Math.round(collector.maxHp * 0.1);
                 collector.healHp(healAmt);
-                this.spawnDamageText(collector.x + 14, collector.y - 22, `+${healAmt}`, '#62f5c0');
+                this.spawnShockwave(collector.x, collector.y, 0x62f5c0, 1.3);
+                this.spawnDamageText(collector.x + 14, collector.y - 22, `🌿+${healAmt}`, '#62f5c0');
               }
               this.spawnShockwave(collector.x, collector.y, qCfg.colorInt, 1.6);
               gameBridge.emit('toast', {
@@ -1713,6 +1879,7 @@ export class BattleScene extends Phaser.Scene {
           color: '#ffd859',
           stroke: '#08121a',
           strokeThickness: 3,
+          resolution: RENDER_DPR,
         })
         .setOrigin(0.5)
         .setDepth(20);
@@ -1741,6 +1908,7 @@ export class BattleScene extends Phaser.Scene {
           color: '#5ee8dc',
           stroke: '#08121a',
           strokeThickness: 3,
+          resolution: RENDER_DPR,
         })
         .setOrigin(0.5)
         .setDepth(20);
@@ -1940,19 +2108,32 @@ export class BattleScene extends Phaser.Scene {
         if (!this.matchRunning) break;
         const target = this.cultivators[j];
         if (!target.alive || target.id === p.ownerId || p.hitIds.has(target.id)) continue;
-        if (Math.hypot(target.x - p.x, target.y - p.y) < 38) {
+        if (Math.hypot(target.x - p.x, target.y - p.y) < 42) {
           p.hitIds.add(target.id);
-          const def = (target.shieldActive ? 0.5 : 1) * (target.compactMode ? 0.78 : 1);
+          const def = (target.shieldActive ? 0.55 : 1) * (target.compactMode ? 0.78 : 1);
           const dmg = Math.max(8, Math.round(p.damage * def));
-          target.hp -= dmg;
+          target.takeDirectDamage(dmg);
           target.triggerHitFlash();
           const mag = Math.max(1, Math.hypot(p.vx, p.vy));
-          target.applyKnockback((p.vx / mag) * 140, (p.vy / mag) * 140);
-          this.spawnSparkBurst(target.x, target.y, 0xffe066, 6);
+          target.applyKnockback((p.vx / mag) * 145, (p.vy / mag) * 145);
+
+          // Hero-specific projectile riders: Su Hanyue chills, Chi Yuan drains blood!
+          if (owner?.character?.signatureId === 'frost_nova') {
+            target.applyChill(2.0);
+            this.spawnSparkBurst(target.x, target.y, 0x7ef7ff, 7);
+          } else if (owner?.character?.signatureId === 'crimson_frenzy') {
+            const drain = Math.max(4, Math.round(dmg * 0.32));
+            owner.healHp(drain);
+            this.spawnVampireOrb(target.x, target.y, owner.x, owner.y);
+            this.spawnSparkBurst(target.x, target.y, 0xff445e, 7);
+          } else {
+            this.spawnSparkBurst(target.x, target.y, 0xffe066, 6);
+          }
+
           if (owner?.isPlayer) {
             soundEngine.playClash(1.2);
             if (showDmg) {
-              this.spawnDamageText(target.x, target.y - 22, `-${dmg}`, '#ffe066');
+              this.spawnDamageText(target.x, target.y - 22, `-${dmg}`, owner.character?.primaryHex ?? '#ffe066');
             }
           }
           if (target.hp <= 0 && target.alive) {
@@ -1965,6 +2146,41 @@ export class BattleScene extends Phaser.Scene {
       if (p.ttl <= 0 || Math.hypot(p.x, p.y) > this.mapRadius + 80) {
         p.sprite.destroy();
         this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateCrimsonBurnAura(dt: number): void {
+    if (!this.player?.alive || !this.player.burstActive) return;
+    if (this.player.character?.signatureId !== 'crimson_frenzy') return;
+    this.crimsonBurnTick -= dt;
+    if (this.crimsonBurnTick > 0) return;
+    this.crimsonBurnTick = 0.55;
+
+    const showDmg = saveManager.get().settings.showDamageNumbers;
+    const auraRadius = 285;
+    this.spawnShockwave(this.player.x, this.player.y, 0xff3b54, 2.55);
+    const burnDmg = 18 + this.player.realmIndex * 7;
+
+    for (const t of this.cultivators) {
+      if (!this.matchRunning) break;
+      if (!t.alive || t.isPlayer) continue;
+      if (Math.hypot(t.x - this.player.x, t.y - this.player.y) <= auraRadius) {
+        const def = (t.shieldActive ? 0.55 : 1) * (t.compactMode ? 0.78 : 1);
+        const dmg = Math.max(7, Math.round(burnDmg * def));
+        t.takeDirectDamage(dmg);
+        t.triggerHitFlash();
+        this.spawnSparkBurst(t.x, t.y, 0xff5a2b, 6);
+        const healAmt = Math.max(3, Math.round(dmg * 0.35));
+        this.player.healHp(healAmt);
+        this.spawnVampireOrb(t.x, t.y, this.player.x, this.player.y);
+        if (showDmg) {
+          this.spawnDamageText(t.x, t.y - 20, `🔥-${dmg}`, '#ff7849');
+        }
+        if (t.hp <= 0 && t.alive) {
+          t.alive = false;
+          this.handleCultivatorDeath(t, this.player);
+        }
       }
     }
   }
@@ -2041,11 +2257,13 @@ export class BattleScene extends Phaser.Scene {
     const nextY = Phaser.Math.Linear(cam.scrollY + cam.height / 2, this.player.y, Math.min(1, dt * 8));
     cam.centerOn(nextX, nextY);
 
-    // Dynamic zoom-out as player's sword formation expands so massive rings feel glorious!
-    const baseScale = Math.min(cam.width / 410, 1.05);
+    // Dynamic zoom-out as player's sword formation expands, scaled by RENDER_DPR for crisp Retina output!
+    const cssWidth = cam.width / RENDER_DPR;
+    const baseScale = Math.min(cssWidth / 410, 1.05);
     const radiusFactor = Math.max(0.56, 1 - Math.max(0, this.player.formation.outerRadius - 85) / 480);
-    const targetZoom = Math.max(0.48, Math.min(1.02, baseScale * radiusFactor));
+    const targetZoom = Math.max(0.48, Math.min(1.02, baseScale * radiusFactor)) * RENDER_DPR;
     cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, dt * 2.2));
+    this.joystick?.syncZoom();
   }
 
   private drawArenaBoundaries(): void {
@@ -2101,14 +2319,18 @@ export class BattleScene extends Phaser.Scene {
     const h = cam.height;
     const cx = w / 2;
     const cy = h / 2;
+    const d = RENDER_DPR;
+    const invZoom = 1 / Math.max(0.1, cam.zoom);
+    g.setPosition(cx, cy).setScale(invZoom);
+
     const worldHalfW = (w / cam.zoom) * 0.48;
     const worldHalfH = (h / cam.zoom) * 0.46;
 
     // Safe rectangular screen border margins avoiding top HUD & bottom touch zone
-    const left = 26;
-    const right = w - 26;
-    const top = 104;
-    const bottom = h - 78;
+    const left = 26 * d;
+    const right = w - 26 * d;
+    const top = 104 * d;
+    const bottom = h - 78 * d;
 
     interface IndicatorTarget {
       wx: number;
@@ -2256,56 +2478,62 @@ export class BattleScene extends Phaser.Scene {
       let sy = cy + dy * t;
 
       // Avoid bottom-right skill arc & top-left minimap cleanly
-      if (sx > w - 160 && sy > h - 165) {
-        if (sx > w - 50) sy = h - 170;
-        else sx = w - 165;
+      if (sx > w - 165 * d && sy > h - 180 * d) {
+        if (sx > w - 50 * d) sy = h - 184 * d;
+        else sx = w - 170 * d;
       }
-      if (sx < 114 && sy < 194) {
-        if (sx < 45) sy = 198;
-        else sx = 118;
+      if (sx < 114 * d && sy < 194 * d) {
+        if (sx < 45 * d) sy = 198 * d;
+        else sx = 118 * d;
       }
+
+      // Local coordinates relative to screen center (since g is placed at (cx, cy) with scale invZoom)
+      const lx = sx - cx;
+      const ly = sy - cy;
 
       // Scale badge slightly larger as target gets closer
       const proximity = Math.max(0, Math.min(1, 1 - (target.dist - 240) / 1400));
-      const badgeR = 13.5 + proximity * 3.5;
+      const badgeR = (13.5 + proximity * 3.5) * d;
 
       // Optional danger/boss pulsing outer glow ring
       if (target.pulse) {
-        g.lineStyle(2.5, target.ringColor, 0.25 + pulseWave * 0.45);
-        g.strokeCircle(sx, sy, badgeR + 3 + pulseWave * 3);
+        g.lineStyle(2.5 * d, target.ringColor, 0.25 + pulseWave * 0.45);
+        g.strokeCircle(lx, ly, badgeR + (3 + pulseWave * 3) * d);
       }
 
       // Outer directional chevron pointing strictly toward the target
-      const tipDist = badgeR + 9;
-      const baseDist = badgeR - 1;
-      const tipX = sx + Math.cos(angle) * tipDist;
-      const tipY = sy + Math.sin(angle) * tipDist;
-      const side1X = sx + Math.cos(angle + 0.52) * baseDist;
-      const side1Y = sy + Math.sin(angle + 0.52) * baseDist;
-      const side2X = sx + Math.cos(angle - 0.52) * baseDist;
-      const side2Y = sy + Math.sin(angle - 0.52) * baseDist;
+      const tipDist = badgeR + 9 * d;
+      const baseDist = badgeR - 1 * d;
+      const tipX = lx + Math.cos(angle) * tipDist;
+      const tipY = ly + Math.sin(angle) * tipDist;
+      const side1X = lx + Math.cos(angle + 0.52) * baseDist;
+      const side1Y = ly + Math.sin(angle + 0.52) * baseDist;
+      const side2X = lx + Math.cos(angle - 0.52) * baseDist;
+      const side2Y = ly + Math.sin(angle - 0.52) * baseDist;
 
       g.fillStyle(target.ringColor, 0.96);
       g.fillTriangle(tipX, tipY, side1X, side1Y, side2X, side2Y);
 
       // Circular Wulin medallion body
       g.fillStyle(target.fillColor, 0.92);
-      g.fillCircle(sx, sy, badgeR);
-      g.lineStyle(2.2, target.ringColor, 0.98);
-      g.strokeCircle(sx, sy, badgeR);
+      g.fillCircle(lx, ly, badgeR);
+      g.lineStyle(2.2 * d, target.ringColor, 0.98);
+      g.strokeCircle(lx, ly, badgeR);
 
       // Center label (Power / 危 / 尊 / 匣 / 冢) + distance in meters below
       const slot = this.indicatorLabels[idx];
       slot.mainText
         .setText(target.label)
         .setColor(target.textColor)
-        .setPosition(sx, sy)
+        .setScale(invZoom)
+        .setPosition(cx + lx * invZoom, cy + ly * invZoom)
         .setVisible(true);
 
       const meters = Math.max(1, Math.round(target.dist / 36));
       slot.distText
         .setText(`${meters}m`)
-        .setPosition(sx, sy + badgeR + 8)
+        .setScale(invZoom)
+        .setPosition(cx + lx * invZoom, cy + (ly + badgeR + 8 * d) * invZoom)
         .setVisible(true);
     }
   }
@@ -2373,26 +2601,85 @@ export class BattleScene extends Phaser.Scene {
   private spawnLightningArc(x1: number, y1: number, x2: number, y2: number): void {
     if (this.vfxList.length > 130) return;
     const gfx = this.add.graphics().setDepth(25);
-    const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * 26;
-    const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * 26;
-    gfx.lineStyle(3, 0x7cc6ff, 0.95);
+    const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * 28;
+    const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * 28;
+    gfx.lineStyle(5, 0xa875ff, 0.45);
     gfx.beginPath();
     gfx.moveTo(x1, y1);
     gfx.lineTo(midX, midY);
     gfx.lineTo(x2, y2);
     gfx.strokePath();
-    gfx.lineStyle(1.2, 0xffffff, 1);
+    gfx.lineStyle(2.8, 0x7cc6ff, 0.96);
+    gfx.strokePath();
+    gfx.lineStyle(1.3, 0xffffff, 1);
     gfx.strokePath();
 
     this.vfxList.push({
       sprite: gfx,
       life: 0,
-      maxLife: 0.14,
+      maxLife: 0.16,
       vx: 0,
       vy: 0,
       scaleFrom: 1,
       scaleTo: 1,
       fade: true,
+    });
+  }
+
+  private spawnSkyLightningPillar(tx: number, ty: number): void {
+    const gfx = this.add.graphics().setDepth(26);
+    const topY = ty - 340;
+    const j1x = tx + (Math.random() - 0.5) * 26;
+    const j1y = ty - 220;
+    const j2x = tx + (Math.random() - 0.5) * 26;
+    const j2y = ty - 110;
+
+    // Outer violet-gold pillar glow
+    gfx.lineStyle(22, 0x9b6bff, 0.34);
+    gfx.beginPath();
+    gfx.moveTo(tx, topY);
+    gfx.lineTo(j1x, j1y);
+    gfx.lineTo(j2x, j2y);
+    gfx.lineTo(tx, ty);
+    gfx.strokePath();
+
+    // Inner bright electric core
+    gfx.lineStyle(7, 0x8be2ff, 0.95);
+    gfx.strokePath();
+    gfx.lineStyle(3, 0xffffff, 1);
+    gfx.strokePath();
+
+    this.vfxList.push({
+      sprite: gfx,
+      life: 0,
+      maxLife: 0.32,
+      vx: 0,
+      vy: 0,
+      scaleFrom: 1,
+      scaleTo: 1,
+      fade: true,
+    });
+    this.spawnShockwave(tx, ty, 0xb388ff, 1.9);
+    this.spawnSparkBurst(tx, ty, 0xd8c2ff, 10);
+  }
+
+  private spawnVampireOrb(x1: number, y1: number, x2: number, y2: number): void {
+    if (this.vfxList.length > 135) return;
+    const orb = this.add
+      .image(x1, y1, 'vfx_spark')
+      .setDepth(26)
+      .setScale(0.62)
+      .setTint(0xff3878)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({
+      targets: orb,
+      x: x2,
+      y: y2,
+      scale: 0.18,
+      alpha: 0.2,
+      duration: 260,
+      ease: 'Cubic.In',
+      onComplete: () => orb.destroy(),
     });
   }
 
@@ -2406,6 +2693,7 @@ export class BattleScene extends Phaser.Scene {
         color,
         stroke: '#071018',
         strokeThickness: 3,
+        resolution: RENDER_DPR,
       })
       .setOrigin(0.5)
       .setDepth(30);
@@ -2473,8 +2761,30 @@ export class BattleScene extends Phaser.Scene {
     const shieldTotal = this.player.shieldBaseCd * this.player.guardCdMult;
 
     const activeBuffs: HudSnapshot['activeBuffs'] = [];
+    if (this.player.burstActive) {
+      const ch = this.player.character;
+      activeBuffs.push({
+        id: 'burst',
+        label: `${ch?.ultimateShort ?? '爆发'} ${Math.ceil(this.player.burstTimer)}s`,
+        color: ch?.primaryHex ?? '#ffe066',
+      });
+    }
+    if (this.player.shieldActive) {
+      activeBuffs.push({
+        id: 'shield',
+        label: `护盾 ${Math.ceil(this.player.shieldHp)}`,
+        color: '#7ef6ff',
+      });
+    }
+    if (this.player.frenzyTimer > 0) {
+      activeBuffs.push({
+        id: 'frenzy',
+        label: `狂暴 ${Math.ceil(this.player.frenzyTimer)}s`,
+        color: '#ff7866',
+      });
+    }
     if (this.player.windBoostTimer > 0) {
-      activeBuffs.push({ id: 'wind', label: `风 ${Math.ceil(this.player.windBoostTimer)}s`, color: '#7ef7e0' });
+      activeBuffs.push({ id: 'wind', label: `极速+45% ${Math.ceil(this.player.windBoostTimer)}s`, color: '#7ef7e0' });
     }
     if (this.player.inSpring) {
       activeBuffs.push({ id: 'spring', label: '灵泉回血', color: '#62f5b8' });
@@ -2490,6 +2800,7 @@ export class BattleScene extends Phaser.Scene {
       visualSwordCount: this.player.formation.swords.length,
       hp: Math.max(0, Math.ceil(this.player.hp)),
       maxHp: Math.ceil(this.player.maxHp),
+      shieldHp: Math.max(0, Math.ceil(this.player.shieldHp)),
       realmName: realm.name,
       realmIndex: realm.index,
       realmColor: realm.colorHex,
@@ -2503,10 +2814,15 @@ export class BattleScene extends Phaser.Scene {
       safeZoneShrinking: this.safeZoneShrinking,
       inDangerZone,
       dashCdRatio: this.player.dashCd / dashTotal,
+      dashCdSec: this.player.dashCd,
       burstCdRatio: this.player.burstCd / burstTotal,
+      burstCdSec: this.player.burstCd,
       burstActive: this.player.burstActive,
+      burstRemainSec: this.player.burstTimer,
       shieldActive: this.player.shieldActive,
       shieldCdRatio: this.player.shieldCd / shieldTotal,
+      shieldCdSec: this.player.shieldCd,
+      shieldRemainSec: this.player.shieldTimer,
       compactMode: this.player.compactMode,
       finalShowdown: this.finalShowdownActive,
       fps: this.perfMonitor.getAverageFps(),

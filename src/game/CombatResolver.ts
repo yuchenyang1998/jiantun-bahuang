@@ -9,6 +9,7 @@ export interface CombatantView {
   vy: number;
   hp: number;
   maxHp: number;
+  shieldHp?: number;
   alive: boolean;
   orbitSpeed: number;
   radiusMult: number;
@@ -16,6 +17,9 @@ export interface CombatantView {
   burstActive: boolean;
   shieldActive: boolean;
   compactMode?: boolean;
+  burstAtkBonus?: number;
+  burstDefFactor?: number;
+  immuneControl?: boolean;
   formation: SwordFormation;
   giantKillerBonus: number;
   thunderBonus: number;
@@ -30,13 +34,14 @@ export interface CombatantView {
 }
 
 export interface ClashFxEvent {
-  type: 'clash' | 'shatter' | 'thunder' | 'bodyHit';
+  type: 'clash' | 'shatter' | 'thunder' | 'bodyHit' | 'iceHit' | 'fireHit' | 'vampireOrb' | 'heavyHit';
   x: number;
   y: number;
   x2?: number;
   y2?: number;
   color: number;
   damage?: number;
+  shieldBlocked?: number;
   quality?: QualityTier;
   element?: SwordElement;
   involvesPlayer: boolean;
@@ -49,6 +54,20 @@ export interface CombatStepResult {
 
 const SWORD_HIT_RADIUS = 24;
 const BODY_RADIUS = 24;
+
+function applyHpDamage(target: CombatantView, rawDmg: number): { hpLost: number; shieldBlocked: number } {
+  let remaining = rawDmg;
+  let shieldBlocked = 0;
+  if (target.shieldHp && target.shieldHp > 0) {
+    shieldBlocked = Math.min(target.shieldHp, remaining);
+    target.shieldHp = Math.max(0, target.shieldHp - shieldBlocked);
+    remaining -= shieldBlocked;
+  }
+  if (remaining > 0) {
+    target.hp -= remaining;
+  }
+  return { hpLost: remaining, shieldBlocked };
+}
 
 export function resolvePairCombat(a: CombatantView, b: CombatantView, result: CombatStepResult): void {
   if (!a.alive || !b.alive) return;
@@ -71,12 +90,12 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
   // Tactical velocity/dash/burst multipliers
   const aGiant = bPower > aPower * 1.12 ? 1 + a.giantKillerBonus : 1;
   const bGiant = aPower > bPower * 1.12 ? 1 + b.giantKillerBonus : 1;
-  const aOffensive =
-    (1 + Math.min(0.45, Math.hypot(a.vx, a.vy) / 520) + (a.dashing ? 0.35 : 0) + (a.burstActive ? 0.4 : 0)) * aGiant;
-  const bOffensive =
-    (1 + Math.min(0.45, Math.hypot(b.vx, b.vy) / 520) + (b.dashing ? 0.35 : 0) + (b.burstActive ? 0.4 : 0)) * bGiant;
-  const aDefFactor = (a.shieldActive ? 0.48 : 1.0) * (a.compactMode ? 0.78 : 1.0);
-  const bDefFactor = (b.shieldActive ? 0.48 : 1.0) * (b.compactMode ? 0.78 : 1.0);
+  const aBurstBonus = a.burstActive ? (a.burstAtkBonus ?? 0.4) : 0;
+  const bBurstBonus = b.burstActive ? (b.burstAtkBonus ?? 0.4) : 0;
+  const aOffensive = (1 + Math.min(0.45, Math.hypot(a.vx, a.vy) / 520) + (a.dashing ? 0.35 : 0) + aBurstBonus) * aGiant;
+  const bOffensive = (1 + Math.min(0.45, Math.hypot(b.vx, b.vy) / 520) + (b.dashing ? 0.35 : 0) + bBurstBonus) * bGiant;
+  const aDefFactor = (a.shieldActive ? 0.52 : 1.0) * (a.compactMode ? 0.76 : 1.0) * (a.burstDefFactor ?? 1.0);
+  const bDefFactor = (b.shieldActive ? 0.52 : 1.0) * (b.compactMode ? 0.76 : 1.0) * (b.burstDefFactor ?? 1.0);
 
   // Precompute world positions only for swords on the facing half toward opponent (sector culling!)
   const aFacing: Array<{ sword: SwordData; x: number; y: number }> = [];
@@ -164,23 +183,37 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
     if (bdx * bdx + bdy * bdy <= bodyHitSq) {
       // Exposed cultivator (0 swords) takes extra execution damage!
       const exposedMult = bSwords.length === 0 ? 1.85 : 1.0;
-      const hpDmg = Math.max(5, Math.min(48, sa.sword.atk * 0.58 * aOffensive * bDefFactor * exposedMult));
-      b.hp -= hpDmg;
+      const hpDmg = Math.max(5, Math.min(54, sa.sword.atk * 0.58 * aOffensive * bDefFactor * exposedMult));
+      const { shieldBlocked } = applyHpDamage(b, hpDmg);
       b.triggerHitFlash?.();
       sa.sword.clashCooldown = 0.26;
       sa.sword.durability -= 6 * bDefFactor;
       if (sa.sword.element === 'vampire' || a.vampireBonus > 0) {
-        a.healHp(hpDmg * (0.24 + a.vampireBonus * 0.2));
+        const healAmt = hpDmg * (0.24 + a.vampireBonus * 0.22);
+        a.healHp(healAmt);
+        if (involvesPlayer && healAmt >= 3) {
+          result.fx.push({
+            type: 'vampireOrb',
+            x: b.x,
+            y: b.y,
+            x2: a.x,
+            y2: a.y,
+            color: 0xff3b7f,
+            damage: Math.round(healAmt),
+            involvesPlayer,
+          });
+        }
       }
-      if (sa.sword.element === 'ice') {
-        b.applyChill(1.4 + a.iceBonus);
+      if (sa.sword.element === 'ice' && !b.immuneControl) {
+        b.applyChill(1.6 + a.iceBonus);
       }
       result.fx.push({
         type: 'bodyHit',
         x: b.x + (Math.random() - 0.5) * 18,
         y: b.y + (Math.random() - 0.5) * 18,
-        color: b.isPlayer ? 0xff4d6d : 0xffd859,
+        color: shieldBlocked > 0 ? 0x70efff : b.isPlayer ? 0xff4d6d : 0xffd859,
         damage: Math.round(hpDmg),
+        shieldBlocked: Math.round(shieldBlocked),
         involvesPlayer,
       });
       if (b.hp <= 0 && b.alive) {
@@ -199,23 +232,37 @@ export function resolvePairCombat(a: CombatantView, b: CombatantView, result: Co
       const ady = sb.y - a.y;
       if (adx * adx + ady * ady <= bodyHitSq) {
         const exposedMult = aSwords.length === 0 ? 1.85 : 1.0;
-        const hpDmg = Math.max(5, Math.min(48, sb.sword.atk * 0.58 * bOffensive * aDefFactor * exposedMult));
-        a.hp -= hpDmg;
+        const hpDmg = Math.max(5, Math.min(54, sb.sword.atk * 0.58 * bOffensive * aDefFactor * exposedMult));
+        const { shieldBlocked } = applyHpDamage(a, hpDmg);
         a.triggerHitFlash?.();
         sb.sword.clashCooldown = 0.26;
         sb.sword.durability -= 6 * aDefFactor;
         if (sb.sword.element === 'vampire' || b.vampireBonus > 0) {
-          b.healHp(hpDmg * (0.24 + b.vampireBonus * 0.2));
+          const healAmt = hpDmg * (0.24 + b.vampireBonus * 0.22);
+          b.healHp(healAmt);
+          if (involvesPlayer && healAmt >= 3) {
+            result.fx.push({
+              type: 'vampireOrb',
+              x: a.x,
+              y: a.y,
+              x2: b.x,
+              y2: b.y,
+              color: 0xff3b7f,
+              damage: Math.round(healAmt),
+              involvesPlayer,
+            });
+          }
         }
-        if (sb.sword.element === 'ice') {
-          a.applyChill(1.4 + b.iceBonus);
+        if (sb.sword.element === 'ice' && !a.immuneControl) {
+          a.applyChill(1.6 + b.iceBonus);
         }
         result.fx.push({
           type: 'bodyHit',
           x: a.x + (Math.random() - 0.5) * 18,
           y: a.y + (Math.random() - 0.5) * 18,
-          color: a.isPlayer ? 0xff4d6d : 0xffd859,
+          color: shieldBlocked > 0 ? 0x70efff : a.isPlayer ? 0xff4d6d : 0xffd859,
           damage: Math.round(hpDmg),
+          shieldBlocked: Math.round(shieldBlocked),
           involvesPlayer,
         });
         if (a.hp <= 0 && a.alive) {
@@ -276,17 +323,61 @@ function applyElementalHit(
       }
     }
   } else if (sword.element === 'ice') {
-    defender.applyChill(1.5 + attacker.iceBonus * 0.9);
+    if (!defender.immuneControl) {
+      defender.applyChill(1.6 + attacker.iceBonus * 0.9);
+      if (involvesPlayer) {
+        result.fx.push({
+          type: 'iceHit',
+          x: hitPos.x,
+          y: hitPos.y,
+          color: 0x52f2ff,
+          involvesPlayer,
+        });
+      }
+    }
   } else if (sword.element === 'fire') {
-    hitPos.sword.burnTimer = Math.max(hitPos.sword.burnTimer, 2.2 + attacker.fireBonus * 1.1);
+    hitPos.sword.burnTimer = Math.max(hitPos.sword.burnTimer, 2.4 + attacker.fireBonus * 1.1);
+    if (involvesPlayer) {
+      result.fx.push({
+        type: 'fireHit',
+        x: hitPos.x,
+        y: hitPos.y,
+        color: 0xff6229,
+        involvesPlayer,
+      });
+    }
   } else if (sword.element === 'vampire') {
-    attacker.healHp(Math.min(10, dmg * 0.14));
-    attacker.formation.repairRandom(dmg * 0.3);
+    const healAmt = Math.min(12, dmg * 0.16);
+    attacker.healHp(healAmt);
+    attacker.formation.repairRandom(dmg * 0.34);
+    if (involvesPlayer && healAmt >= 2) {
+      result.fx.push({
+        type: 'vampireOrb',
+        x: hitPos.x,
+        y: hitPos.y,
+        x2: attacker.x,
+        y2: attacker.y,
+        color: 0xff3b7f,
+        damage: Math.round(healAmt),
+        involvesPlayer,
+      });
+    }
   } else if (sword.element === 'heavy') {
-    const nx = defender.x - attacker.x;
-    const ny = defender.y - attacker.y;
-    const len = Math.max(1, Math.hypot(nx, ny));
-    defender.applyKnockback((nx / len) * 95, (ny / len) * 95);
+    if (!defender.immuneControl) {
+      const nx = defender.x - attacker.x;
+      const ny = defender.y - attacker.y;
+      const len = Math.max(1, Math.hypot(nx, ny));
+      defender.applyKnockback((nx / len) * 105, (ny / len) * 105);
+    }
+    if (involvesPlayer) {
+      result.fx.push({
+        type: 'heavyHit',
+        x: hitPos.x,
+        y: hitPos.y,
+        color: 0xffd04d,
+        involvesPlayer,
+      });
+    }
   }
 }
 
