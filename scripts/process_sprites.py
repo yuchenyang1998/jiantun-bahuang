@@ -180,20 +180,25 @@ def main():
         dsts = sys.argv[3:7]
         tw, th = int(sys.argv[7]), int(sys.argv[8])
         pad = float(sys.argv[9]) if len(sys.argv) >= 10 else 0.04
+        flip_mask = sys.argv[10] if len(sys.argv) >= 11 else "0000"
+        inset = int(sys.argv[11]) if len(sys.argv) >= 12 else 12
         im = Image.open(src).convert("RGBA")
         w, h = im.size
-        bg = median_bg_color(im.load(), w, h)
+        # Sample background safely away from any center gridlines
+        bg = median_bg_color(im.crop((inset, inset, w // 2 - inset, h // 2 - inset)).load(), w // 2 - 2 * inset, h // 2 - 2 * inset)
         mx, my = w // 2, h // 2
         boxes = [
-            (0, 0, mx, my),
-            (mx, 0, w, my),
-            (0, my, mx, h),
-            (mx, my, w, h),
+            (inset, inset, mx - inset, my - inset),
+            (mx + inset, inset, w - inset, my - inset),
+            (inset, my + inset, mx - inset, h - inset),
+            (mx + inset, my + inset, w - inset, h - inset),
         ]
-        for box, dst in zip(boxes, dsts):
+        for idx, (box, dst) in enumerate(zip(boxes, dsts)):
             if dst == "-":
                 continue
             cell = im.crop(box)
+            if idx < len(flip_mask) and flip_mask[idx] == "1":
+                cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             cut_image_obj(cell, dst, tw, th, pad, forced_bg=bg)
     else:
         raise SystemExit(f"Unknown mode: {mode}")

@@ -37,7 +37,21 @@ const PAINTED_HERO_SPRITE_IDS = new Set([
   'mo_yuan',
 ]);
 
+const PAINTED_BEAST_SPRITE_IDS = new Set<BeastId>([
+  'frost_fox',
+  'thunder_bird',
+  'flame_qilin',
+  'jade_turtle',
+  'blood_bat',
+  'jade_deer',
+  'iron_tiger',
+  'celestial_dragon',
+]);
+
 export function getBeastPortraitUrl(beastId: BeastId): string {
+  if (PAINTED_BEAST_SPRITE_IDS.has(beastId)) {
+    return `./assets/sprites/beast_${beastId}.webp`;
+  }
   const cached = beastPortraitCache.get(beastId);
   if (cached) return cached;
   if (typeof document === 'undefined') return '';
@@ -426,6 +440,7 @@ export class TextureBakery {
    */
   private static bakeSceneryProps(scene: Phaser.Scene): void {
     // 1. 2.5D Upright Bamboo Clump (立面翠竹丛)
+    const rawBamboo = this.getRawImage(scene, 'raw_prop_bamboo');
     this.createCanvas(scene, 'prop_bamboo', 132, 152, (ctx, w, h) => {
       const cx = w / 2;
       const baseY = h - 24;
@@ -434,6 +449,10 @@ export class TextureBakery {
       ctx.beginPath();
       ctx.ellipse(cx + 4, baseY + 4, 42, 16, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rawBamboo) {
+        this.drawContain(ctx, rawBamboo, 4, 2, w - 8, h - 12);
+        return;
+      }
 
       // Bamboo stalks rising upright
       const stalks = [
@@ -498,6 +517,7 @@ export class TextureBakery {
     });
 
     // 2. 2.5D Upright Peach Blossom Tree (立面武林桃花树)
+    const rawPeach = this.getRawImage(scene, 'raw_prop_peach');
     this.createCanvas(scene, 'prop_peach', 160, 172, (ctx, w, h) => {
       const cx = w / 2;
       const baseY = h - 22;
@@ -505,6 +525,10 @@ export class TextureBakery {
       ctx.beginPath();
       ctx.ellipse(cx + 4, baseY + 4, 48, 18, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rawPeach) {
+        this.drawContain(ctx, rawPeach, 4, 2, w - 8, h - 10);
+        return;
+      }
 
       // Gnarled brown wood trunk & branches
       ctx.fillStyle = '#6e452c';
@@ -619,13 +643,18 @@ export class TextureBakery {
     });
 
     // 4. Wulin Martial Arts Crimson Banner (武林大会红幡)
-    this.createCanvas(scene, 'prop_banner', 84, 132, (ctx, w, h) => {
+    const rawBanner = this.getRawImage(scene, 'raw_prop_banner');
+    this.createCanvas(scene, 'prop_banner', 96, 132, (ctx, w, h) => {
       const cx = w / 2 - 8;
       const baseY = h - 18;
       ctx.fillStyle = 'rgba(20, 56, 30, 0.3)';
       ctx.beginPath();
       ctx.ellipse(cx + 8, baseY + 4, 22, 9, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rawBanner) {
+        this.drawContain(ctx, rawBanner, 2, 2, w - 4, h - 8);
+        return;
+      }
 
       // Stone base
       ctx.fillStyle = '#b4beb0';
@@ -703,14 +732,19 @@ export class TextureBakery {
     });
 
     // 6. Crimson Maple Tree (赤枫古树 — SE Biome)
-    this.createCanvas(scene, 'prop_maple', 112, 128, (ctx, w, h) => {
+    const rawMaple = this.getRawImage(scene, 'raw_prop_maple');
+    this.createCanvas(scene, 'prop_maple', 124, 138, (ctx, w, h) => {
       const cx = w / 2;
       const baseY = h - 18;
 
       ctx.fillStyle = 'rgba(28, 44, 24, 0.3)';
       ctx.beginPath();
-      ctx.ellipse(cx + 4, baseY + 4, 34, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 4, baseY + 4, 38, 14, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rawMaple) {
+        this.drawContain(ctx, rawMaple, 2, 2, w - 4, h - 10);
+        return;
+      }
 
       // Trunk
       ctx.fillStyle = '#633c26';
@@ -752,14 +786,19 @@ export class TextureBakery {
     });
 
     // 7. Ancient Sword Crag Boulder (苍石剑崖 — SW Biome)
-    this.createCanvas(scene, 'prop_rock', 104, 108, (ctx, w, h) => {
+    const rawRock = this.getRawImage(scene, 'raw_prop_rock');
+    this.createCanvas(scene, 'prop_rock', 112, 118, (ctx, w, h) => {
       const cx = w / 2;
       const baseY = h - 16;
 
       ctx.fillStyle = 'rgba(20, 44, 30, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(cx + 3, baseY + 4, 36, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 3, baseY + 4, 38, 14, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (rawRock) {
+        this.drawContain(ctx, rawRock, 2, 2, w - 4, h - 8);
+        return;
+      }
 
       // Layered jagged slate boulders
       ctx.fillStyle = '#7c8d84';
@@ -2075,9 +2114,23 @@ export class TextureBakery {
 
   private static bakeLandmarks(scene: Phaser.Scene): void {
     const rawTomb = this.getRawImage(scene, 'raw_prop_tomb');
-    this.createCanvas(scene, 'landmark_tomb', 156, 156, (ctx, w, h) => {
+    this.createCanvas(scene, 'landmark_tomb', 164, 164, (ctx, w, h) => {
       if (rawTomb) {
-        this.drawContain(ctx, rawTomb, 4, 4, w - 8, h - 8);
+        const cx = w / 2;
+        const cy = h / 2 + 8;
+        const glow = ctx.createRadialGradient(cx, cy - 8, 10, cx, cy - 8, 76);
+        glow.addColorStop(0, 'rgba(255, 238, 148, 0.65)');
+        glow.addColorStop(0.55, 'rgba(82, 238, 220, 0.28)');
+        glow.addColorStop(1, 'rgba(82, 238, 220, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 8, 76, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(16, 44, 28, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 32, 54, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        this.drawContain(ctx, rawTomb, 6, 4, w - 12, h - 12);
         return;
       }
       const cx = w / 2;
@@ -2199,9 +2252,23 @@ export class TextureBakery {
     });
 
     const rawChest = this.getRawImage(scene, 'raw_prop_chest');
-    this.createCanvas(scene, 'landmark_chest', 112, 112, (ctx, w, h) => {
+    this.createCanvas(scene, 'landmark_chest', 124, 124, (ctx, w, h) => {
       if (rawChest) {
-        this.drawContain(ctx, rawChest, 4, 4, w - 8, h - 8);
+        const cx = w / 2;
+        const cy = h / 2 + 6;
+        const glow = ctx.createRadialGradient(cx, cy - 6, 8, cx, cy - 6, 56);
+        glow.addColorStop(0, 'rgba(255, 234, 128, 0.8)');
+        glow.addColorStop(0.58, 'rgba(255, 168, 52, 0.28)');
+        glow.addColorStop(1, 'rgba(255, 168, 52, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, 56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(20, 42, 22, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 26, 38, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        this.drawContain(ctx, rawChest, 6, 4, w - 12, h - 12);
         return;
       }
       const cx = w / 2;
@@ -2868,15 +2935,44 @@ export class TextureBakery {
   }
 
   private static bakeMashupAssets(scene: Phaser.Scene): void {
-    // 1. All 5 Spirit Beasts (128x128 HiDPI)
+    // 1. All 8 Spirit Beasts (148x148 HiDPI painted Guoman sprites with grounded shadow & subtle aura)
     for (const b of BEAST_LIST) {
-      this.createCanvas(scene, getBeastTextureKey(b.id), 128, 128, (ctx, w, h) => {
+      const rawBeast = this.getRawImage(scene, `raw_beast_${b.id}`);
+      this.createCanvas(scene, getBeastTextureKey(b.id), 148, 148, (ctx, w, h) => {
+        if (rawBeast) {
+          const cx = w / 2;
+          const glow = ctx.createRadialGradient(cx, h * 0.52, 8, cx, h * 0.52, 62);
+          glow.addColorStop(0, `${b.colorHex}40`);
+          glow.addColorStop(1, `${b.colorHex}00`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, h * 0.52, 62, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(14, 38, 24, 0.36)';
+          ctx.beginPath();
+          ctx.ellipse(cx, h - 16, 36, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          this.drawContain(ctx, rawBeast, 6, 4, w - 12, h - 14);
+          return;
+        }
         this.drawBeastArt(ctx, w, h, b.id, true);
       });
     }
 
     // 2. Capture Spirit Gourd (缚灵葫芦 — Xianxia Pal Sphere!)
-    this.createCanvas(scene, 'prop_gourd', 64, 64, (ctx, w, h) => {
+    const rawGourd = this.getRawImage(scene, 'raw_prop_gourd');
+    this.createCanvas(scene, 'prop_gourd', 76, 76, (ctx, w, h) => {
+      if (rawGourd) {
+        const glow = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, 34);
+        glow.addColorStop(0, 'rgba(255, 224, 112, 0.65)');
+        glow.addColorStop(1, 'rgba(255, 224, 112, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2);
+        ctx.fill();
+        this.drawContain(ctx, rawGourd, 4, 4, w - 8, h - 8);
+        return;
+      }
       const cx = w / 2;
       const cy = h / 2 + 2;
       const g = ctx.createRadialGradient(cx - 4, cy + 4, 2, cx, cy + 6, 18);
@@ -2908,22 +3004,28 @@ export class TextureBakery {
     });
 
     // 3. Wandering Immortal Merchant Lantern Stall (云游仙商)
-    this.createCanvas(scene, 'prop_merchant', 148, 148, (ctx, w, h) => {
+    const rawMerchant = this.getRawImage(scene, 'raw_prop_merchant');
+    this.createCanvas(scene, 'prop_merchant', 164, 164, (ctx, w, h) => {
       const cx = w / 2;
       const cy = h / 2 + 10;
-      const glow = ctx.createRadialGradient(cx, cy - 10, 8, cx, cy - 10, 68);
+      const glow = ctx.createRadialGradient(cx, cy - 10, 8, cx, cy - 10, 74);
       glow.addColorStop(0, 'rgba(255, 224, 118, 0.78)');
       glow.addColorStop(0.6, 'rgba(255, 160, 56, 0.24)');
       glow.addColorStop(1, 'rgba(255, 160, 56, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy - 10, 68, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 10, 74, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = 'rgba(20, 46, 26, 0.4)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 28, 44, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 36, 48, 16, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      if (rawMerchant) {
+        this.drawContain(ctx, rawMerchant, 6, 4, w - 12, h - 14);
+        return;
+      }
 
       // Wooden counter
       ctx.fillStyle = '#7c4724';

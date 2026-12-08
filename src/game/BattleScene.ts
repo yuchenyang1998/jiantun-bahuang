@@ -334,6 +334,25 @@ export class BattleScene extends Phaser.Scene {
     for (const el of weaponSprites) {
       this.load.image(`raw_weapon_${el}`, `./assets/sprites/weapon_${el}.webp`);
     }
+
+    const beastSprites = [
+      'frost_fox',
+      'thunder_bird',
+      'flame_qilin',
+      'jade_turtle',
+      'blood_bat',
+      'jade_deer',
+      'iron_tiger',
+      'celestial_dragon',
+    ];
+    for (const bid of beastSprites) {
+      this.load.image(`raw_beast_${bid}`, `./assets/sprites/beast_${bid}.webp`);
+    }
+
+    const propSprites = ['merchant', 'chest', 'tomb', 'gourd', 'bamboo', 'peach', 'maple', 'rock', 'banner'];
+    for (const pid of propSprites) {
+      this.load.image(`raw_prop_${pid}`, `./assets/sprites/prop_${pid}.webp`);
+    }
   }
 
   public create(): void {
