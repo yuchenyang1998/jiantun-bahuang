@@ -20,8 +20,12 @@ const HERO_STYLE_BY_ID: Record<string, 'hat' | 'ribbon' | 'crown' | 'wild'> = {
 };
 
 const portraitUrlCache = new Map<string, string>();
+const PAINTED_HERO_SPRITE_IDS = new Set(['lin_qingxuan', 'su_hanyue', 'lei_zhenzi', 'chi_yuan']);
 
 export function getCharacterPortraitUrl(characterId: string): string {
+  if (PAINTED_HERO_SPRITE_IDS.has(characterId)) {
+    return `./assets/sprites/char_${characterId}.webp`;
+  }
   const cached = portraitUrlCache.get(characterId);
   if (cached) return cached;
   if (typeof document === 'undefined') return '';
@@ -57,6 +61,30 @@ export class TextureBakery {
     this.bakeFormationRings(scene);
     this.bakeLandmarks(scene);
     this.bakeParticles(scene);
+  }
+
+  private static getRawImage(scene: Phaser.Scene, key: string): CanvasImageSource | null {
+    if (!scene.textures.exists(key)) return null;
+    const src = scene.textures.get(key).getSourceImage() as
+      | (HTMLImageElement & { naturalWidth?: number })
+      | HTMLCanvasElement
+      | null;
+    if (!src) return null;
+    if ('naturalWidth' in src && src.naturalWidth === 0) return null;
+    return src;
+  }
+
+  private static drawContain(
+    ctx: CanvasRenderingContext2D,
+    img: CanvasImageSource,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number
+  ): void {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, dx, dy, dw, dh);
   }
 
   private static createCanvas(
@@ -171,68 +199,138 @@ export class TextureBakery {
   }
 
   /**
-   * Central Carved Stone Wulin Taiji Martial-Arts Arena (青石太极演武台)
+   * Central Carved Stone Wulin Taiji Martial-Arts Arena (青石太极演武台 — 2.5D 浮雕石阶)
    */
   private static bakeWulinPlaza(scene: Phaser.Scene): void {
+    const rawPlaza = this.getRawImage(scene, 'raw_prop_plaza');
     this.createCanvas(scene, 'wulin_plaza', 512, 512, (ctx, w, h) => {
+      if (rawPlaza) {
+        this.drawContain(ctx, rawPlaza, 0, 0, w, h);
+        return;
+      }
       const cx = w / 2;
       const cy = h / 2;
       ctx.save();
       ctx.translate(cx, cy);
 
-      // Soft grassy border shadow
-      const shadow = ctx.createRadialGradient(0, 0, 175, 0, 0, 250);
-      shadow.addColorStop(0, 'rgba(24, 62, 34, 0.4)');
-      shadow.addColorStop(1, 'rgba(24, 62, 34, 0)');
+      // Soft ambient meadow shadow
+      const shadow = ctx.createRadialGradient(0, 8, 178, 0, 8, 252);
+      shadow.addColorStop(0, 'rgba(18, 52, 28, 0.46)');
+      shadow.addColorStop(0.78, 'rgba(18, 52, 28, 0.24)');
+      shadow.addColorStop(1, 'rgba(18, 52, 28, 0)');
       ctx.fillStyle = shadow;
       ctx.beginPath();
-      ctx.arc(0, 0, 250, 0, Math.PI * 2);
+      ctx.arc(0, 8, 252, 0, Math.PI * 2);
       ctx.fill();
 
-      // Warm carved sandstone-jade octagonal arena
-      const stoneGrad = ctx.createRadialGradient(-30, -30, 15, 0, 0, 224);
-      stoneGrad.addColorStop(0, '#efe8d5');
-      stoneGrad.addColorStop(0.65, '#d4ceb8');
-      stoneGrad.addColorStop(1, '#a3ae97');
-      ctx.fillStyle = stoneGrad;
-      ctx.strokeStyle = '#5d6b59';
-      ctx.lineWidth = 7;
+      // 2.5D stepped stone plinth thickness (bottom bevel rim)
+      ctx.fillStyle = '#5e6d5d';
+      ctx.strokeStyle = '#253328';
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(0, 0, 218, 0, Math.PI * 2);
+      ctx.arc(0, 9, 224, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Stone slab rings & joints
-      ctx.strokeStyle = 'rgba(72, 88, 70, 0.28)';
+      // Outer carved bluestone ring
+      const outerStone = ctx.createLinearGradient(-160, -180, 160, 180);
+      outerStone.addColorStop(0, '#eef0e1');
+      outerStone.addColorStop(0.5, '#d5d5c1');
+      outerStone.addColorStop(1, '#9ca894');
+      ctx.fillStyle = outerStone;
+      ctx.strokeStyle = '#334237';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 220, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner recessed warm sandstone court
+      const innerStone = ctx.createRadialGradient(-36, -42, 16, 0, 0, 194);
+      innerStone.addColorStop(0, '#f7f1de');
+      innerStone.addColorStop(0.62, '#dfd7be');
+      innerStone.addColorStop(1, '#b5bdab');
+      ctx.fillStyle = innerStone;
+      ctx.strokeStyle = 'rgba(54, 72, 58, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 192, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Radial carved stone slab joints + subtle sunlit edge bevel
       ctx.lineWidth = 2;
       for (let i = 0; i < 16; i++) {
         const a = (i * Math.PI) / 8;
+        ctx.strokeStyle = 'rgba(62, 78, 64, 0.32)';
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 96, Math.sin(a) * 96);
-        ctx.lineTo(Math.cos(a) * 214, Math.sin(a) * 214);
+        ctx.moveTo(Math.cos(a) * 102, Math.sin(a) * 102);
+        ctx.lineTo(Math.cos(a) * 217, Math.sin(a) * 217);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 252, 238, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a + 0.015) * 104, Math.sin(a + 0.015) * 104);
+        ctx.lineTo(Math.cos(a + 0.015) * 214, Math.sin(a + 0.015) * 214);
         ctx.stroke();
       }
+      ctx.strokeStyle = 'rgba(62, 78, 64, 0.28)';
       ctx.beginPath();
-      ctx.arc(0, 0, 156, 0, Math.PI * 2);
+      ctx.arc(0, 0, 154, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Crimson-gold inner ceremonial ring
-      ctx.strokeStyle = 'rgba(186, 56, 42, 0.42)';
-      ctx.lineWidth = 5;
+      // Engraved golden Bagua trigrams around mid-ring
+      const trigrams = [
+        [1, 1, 1],
+        [0, 1, 1],
+        [1, 0, 1],
+        [0, 0, 1],
+        [1, 1, 0],
+        [0, 1, 0],
+        [1, 0, 0],
+        [0, 0, 0],
+      ];
+      ctx.strokeStyle = 'rgba(176, 126, 36, 0.55)';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 4);
+        const bars = trigrams[i];
+        bars.forEach((solid, idx) => {
+          const y = -124 - idx * 8.5;
+          ctx.beginPath();
+          if (solid) {
+            ctx.moveTo(-14, y);
+            ctx.lineTo(14, y);
+          } else {
+            ctx.moveTo(-14, y);
+            ctx.lineTo(-3.5, y);
+            ctx.moveTo(3.5, y);
+            ctx.lineTo(14, y);
+          }
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      // Crimson-gold ceremonial seal rings
+      ctx.strokeStyle = 'rgba(182, 46, 38, 0.52)';
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(0, 0, 108, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(196, 146, 52, 0.72)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(218, 166, 56, 0.85)';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, 98, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Engraved Taiji symbol
-      const r = 82;
+      // Embossed jade-ivory Taiji centerpiece
+      const r = 84;
       ctx.save();
-      ctx.globalAlpha = 0.56;
-      ctx.fillStyle = '#f8f3e4';
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = '#faf5e6';
       ctx.beginPath();
       ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
       ctx.arc(0, r / 2, r / 2, Math.PI / 2, -Math.PI / 2, true);
@@ -240,7 +338,7 @@ export class TextureBakery {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#5c7263';
+      ctx.fillStyle = '#476359';
       ctx.beginPath();
       ctx.arc(0, 0, r, Math.PI / 2, -Math.PI / 2);
       ctx.arc(0, -r / 2, r / 2, -Math.PI / 2, Math.PI / 2, true);
@@ -248,16 +346,45 @@ export class TextureBakery {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#5c7263';
+      ctx.fillStyle = '#476359';
       ctx.beginPath();
-      ctx.arc(0, -r / 2, 11, 0, Math.PI * 2);
+      ctx.arc(0, -r / 2, 12, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#f8f3e4';
+      ctx.fillStyle = '#faf5e6';
       ctx.beginPath();
-      ctx.arc(0, r / 2, 11, 0, Math.PI * 2);
+      ctx.arc(0, r / 2, 12, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.strokeStyle = 'rgba(208, 158, 52, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
+
+      // Decorative corner bronze studs & tiny perimeter moss tufts for lived-in Wulin polish
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + Math.PI / 8;
+        const bx = Math.cos(a) * 204;
+        const by = Math.sin(a) * 204;
+        ctx.fillStyle = '#d4a23c';
+        ctx.strokeStyle = '#3b2b12';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.08 + 0.4;
+        const mx = Math.cos(a) * 218;
+        const my = Math.sin(a) * 218;
+        ctx.fillStyle = 'rgba(72, 148, 76, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(mx, my, 12, 6, a + Math.PI / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.restore();
     });
@@ -738,10 +865,124 @@ export class TextureBakery {
    */
   private static bakeSwords(scene: Phaser.Scene): void {
     const saberElements = new Set<SwordElement>(['saber', 'heavy', 'ice', 'fire', 'vampire']);
+    const neutralElements = new Set<SwordElement>(['standard', 'saber', 'heavy']);
+    const tierHeights = [82, 90, 98, 104, 110, 116, 122];
 
     for (const q of QUALITIES) {
       for (const el of SWORD_TYPE_LIST) {
         const key = getSwordTextureKey(q.tier, el.id);
+        const rawImg = this.getRawImage(scene, `raw_weapon_${el.id}`);
+
+        if (rawImg) {
+          this.createCanvas(scene, key, 76, 128, (ctx, w, h) => {
+            const cx = w / 2;
+            const cy = h / 2 + 2;
+            const tier = q.tier;
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // 1. Progressive quality aura glow behind the painted weapon
+            if (tier >= 1) {
+              const auraRx = 12 + tier * 3.4;
+              const auraRy = 34 + tier * 4.4;
+              const auraGrad = ctx.createRadialGradient(0, -8, 2, 0, -8, auraRy);
+              auraGrad.addColorStop(0, q.glowHex + (tier >= 5 ? 'eb' : tier >= 3 ? 'bb' : tier === 2 ? '88' : '48'));
+              auraGrad.addColorStop(0.55, q.glowHex + (tier >= 4 ? '66' : '24'));
+              auraGrad.addColorStop(1, q.glowHex + '00');
+              ctx.fillStyle = auraGrad;
+              ctx.beginPath();
+              ctx.ellipse(0, -8, auraRx, auraRy, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // 2. Sacred halo rings for Immortal (5) & Divine (6)
+            if (tier >= 5) {
+              ctx.save();
+              ctx.strokeStyle = tier === 6 ? '#ffe47a' : '#ff7b9a';
+              ctx.lineWidth = tier === 6 ? 2.8 : 2.2;
+              ctx.beginPath();
+              ctx.arc(0, 12, tier === 6 ? 22 : 17, 0, Math.PI * 2);
+              ctx.stroke();
+              if (tier === 6) {
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(0, 12, 27, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              }
+              ctx.restore();
+            }
+
+            // 3. Draw high-res painted weapon sprite (128x256 -> exact 1:2 aspect ratio, tips-up!)
+            const drawH = tierHeights[tier];
+            const drawW = drawH * 0.5;
+            const dx = -drawW / 2;
+            const dy = -drawH / 2;
+
+            // Subtle crisp drop shadow so weapon pops off bright meadow & arena stone
+            ctx.save();
+            ctx.shadowColor = tier >= 4 ? q.glowHex : 'rgba(10, 26, 16, 0.45)';
+            ctx.shadowBlur = tier >= 4 ? 7 : 3;
+            ctx.shadowOffsetY = 2;
+
+            if (tier >= 2 && neutralElements.has(el.id) && typeof document !== 'undefined') {
+              // Subtle quality tier glaze on neutral steel weapons while preserving 100% of painted detail
+              const off = document.createElement('canvas');
+              off.width = Math.ceil(drawW);
+              off.height = Math.ceil(drawH);
+              const octx = off.getContext('2d');
+              if (octx) {
+                octx.imageSmoothingEnabled = true;
+                octx.imageSmoothingQuality = 'high';
+                octx.drawImage(rawImg, 0, 0, off.width, off.height);
+                octx.globalCompositeOperation = 'source-atop';
+                octx.fillStyle = q.colorHex;
+                octx.globalAlpha = tier >= 5 ? 0.24 : tier >= 3 ? 0.17 : 0.11;
+                octx.fillRect(0, 0, off.width, off.height * 0.72);
+                ctx.drawImage(off, dx, dy, drawW, drawH);
+              } else {
+                this.drawContain(ctx, rawImg, dx, dy, drawW, drawH);
+              }
+            } else {
+              this.drawContain(ctx, rawImg, dx, dy, drawW, drawH);
+            }
+            ctx.restore();
+
+            // 4. Radiant tip star-glint for high-tier weapons (Tier 3+)
+            if (tier >= 3) {
+              const tipY = dy + drawH * 0.08;
+              const starR = tier >= 5 ? 11 : 7;
+              ctx.save();
+              ctx.translate(0, tipY);
+              const flare = ctx.createRadialGradient(0, 0, 0.5, 0, 0, starR);
+              flare.addColorStop(0, '#ffffff');
+              flare.addColorStop(0.45, q.coreHex + 'cc');
+              flare.addColorStop(1, q.glowHex + '00');
+              ctx.fillStyle = flare;
+              ctx.beginPath();
+              ctx.arc(0, 0, starR, 0, Math.PI * 2);
+              ctx.fill();
+
+              if (tier >= 5) {
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(-starR * 0.85, 0);
+                ctx.lineTo(starR * 0.85, 0);
+                ctx.moveTo(0, -starR * 0.85);
+                ctx.lineTo(0, starR * 0.85);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+
+            ctx.restore();
+          });
+          continue;
+        }
+
         this.createCanvas(scene, key, 76, 128, (ctx, w, h) => {
           const cx = w / 2;
           const cy = h / 2 + 4;
@@ -1557,37 +1798,95 @@ export class TextureBakery {
     ctx.restore();
   }
 
+  private static drawPaintedCultivator(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    img: CanvasImageSource,
+    isBoss: boolean,
+    auraHex?: string
+  ): void {
+    const cx = w / 2;
+    const footY = h - 18;
+    ctx.save();
+
+    // Grounded ambient occlusion shadow + subtle realm qi reflection under feet
+    ctx.fillStyle = 'rgba(12, 38, 20, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(cx, footY + 3, isBoss ? 52 : 38, isBoss ? 17 : 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (auraHex) {
+      const rim = ctx.createRadialGradient(cx, footY + 2, 4, cx, footY + 2, isBoss ? 54 : 38);
+      rim.addColorStop(0, auraHex + '44');
+      rim.addColorStop(1, auraHex + '00');
+      ctx.fillStyle = rim;
+      ctx.beginPath();
+      ctx.ellipse(cx, footY + 2, isBoss ? 54 : 38, isBoss ? 18 : 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const pad = isBoss ? 4 : 6;
+    const drawSize = Math.min(w - pad * 2, h - 18);
+    const dx = (w - drawSize) / 2;
+    const dy = footY - drawSize + 10;
+    this.drawContain(ctx, img, dx, dy, drawSize, drawSize);
+    ctx.restore();
+  }
+
   private static bakeCultivators(scene: Phaser.Scene): void {
     CHARACTERS.forEach((ch) => {
       const style = HERO_STYLE_BY_ID[ch.id] ?? 'hat';
-      this.createCanvas(scene, getCultivatorTextureKey(ch.id), 160, 180, (ctx, w, h) => {
-        this.drawCultivatorArt(ctx, w, h, ch.primaryHex, ch.accentHex, ch.robeHex, style, true);
-      });
+      const rawImg = this.getRawImage(scene, `raw_char_${ch.id}`);
+      if (rawImg) {
+        this.createCanvas(scene, getCultivatorTextureKey(ch.id), 180, 196, (ctx, w, h) => {
+          this.drawPaintedCultivator(ctx, w, h, rawImg, false, ch.primaryHex);
+        });
+      } else {
+        this.createCanvas(scene, getCultivatorTextureKey(ch.id), 180, 196, (ctx, w, h) => {
+          this.drawCultivatorArt(ctx, w, h, ch.primaryHex, ch.accentHex, ch.robeHex, style, true);
+        });
+      }
     });
 
     const aiThemes: Array<{
       id: string;
+      rawKey: string;
       primary: string;
       accent: string;
       robe: string;
       style: 'hat' | 'ribbon' | 'crown' | 'wild';
     }> = [
-      { id: 'ai_0', primary: '#44c287', accent: '#ffe699', robe: '#1c543e', style: 'hat' },
-      { id: 'ai_1', primary: '#4998f5', accent: '#dff0ff', robe: '#1e3f73', style: 'crown' },
-      { id: 'ai_2', primary: '#b275ff', accent: '#f5e3ff', robe: '#442670', style: 'ribbon' },
-      { id: 'ai_3', primary: '#f5883b', accent: '#ffedd1', robe: '#753717', style: 'wild' },
-      { id: 'ai_4', primary: '#e85872', accent: '#ffe0e8', robe: '#6b1d32', style: 'ribbon' },
-      { id: 'ai_5', primary: '#e3bf59', accent: '#fff7db', robe: '#59461d', style: 'hat' },
+      { id: 'ai_0', rawKey: 'raw_char_ai_0', primary: '#44c287', accent: '#ffe699', robe: '#1c543e', style: 'hat' },
+      { id: 'ai_1', rawKey: 'raw_char_ai_1', primary: '#4998f5', accent: '#dff0ff', robe: '#1e3f73', style: 'crown' },
+      { id: 'ai_2', rawKey: 'raw_char_ai_2', primary: '#b275ff', accent: '#f5e3ff', robe: '#442670', style: 'ribbon' },
+      { id: 'ai_3', rawKey: 'raw_char_ai_3', primary: '#f5883b', accent: '#ffedd1', robe: '#753717', style: 'wild' },
+      { id: 'ai_4', rawKey: 'raw_char_ai_3', primary: '#e85872', accent: '#ffe0e8', robe: '#6b1d32', style: 'ribbon' },
+      { id: 'ai_5', rawKey: 'raw_char_ai_0', primary: '#e3bf59', accent: '#fff7db', robe: '#59461d', style: 'hat' },
     ];
     for (const theme of aiThemes) {
-      this.createCanvas(scene, getCultivatorTextureKey(theme.id), 160, 180, (ctx, w, h) => {
-        this.drawCultivatorArt(ctx, w, h, theme.primary, theme.accent, theme.robe, theme.style, true);
-      });
+      const rawImg = this.getRawImage(scene, theme.rawKey);
+      if (rawImg) {
+        this.createCanvas(scene, getCultivatorTextureKey(theme.id), 180, 196, (ctx, w, h) => {
+          this.drawPaintedCultivator(ctx, w, h, rawImg, false);
+        });
+      } else {
+        this.createCanvas(scene, getCultivatorTextureKey(theme.id), 180, 196, (ctx, w, h) => {
+          this.drawCultivatorArt(ctx, w, h, theme.primary, theme.accent, theme.robe, theme.style, true);
+        });
+      }
     }
 
-    this.createCanvas(scene, getCultivatorTextureKey('boss'), 180, 200, (ctx, w, h) => {
-      this.drawCultivatorArt(ctx, w, h, '#e83b55', '#ffd84d', '#5c1021', 'boss', true);
-    });
+    const rawBoss = this.getRawImage(scene, 'raw_char_boss');
+    if (rawBoss) {
+      this.createCanvas(scene, getCultivatorTextureKey('boss'), 220, 236, (ctx, w, h) => {
+        this.drawPaintedCultivator(ctx, w, h, rawBoss, true, '#ffd84d');
+      });
+    } else {
+      this.createCanvas(scene, getCultivatorTextureKey('boss'), 220, 236, (ctx, w, h) => {
+        this.drawCultivatorArt(ctx, w, h, '#e83b55', '#ffd84d', '#5c1021', 'boss', true);
+      });
+    }
   }
 
   private static bakeFormationRings(scene: Phaser.Scene): void {
@@ -1684,67 +1983,217 @@ export class TextureBakery {
   }
 
   private static bakeLandmarks(scene: Phaser.Scene): void {
-    this.createCanvas(scene, 'landmark_tomb', 144, 144, (ctx, w, h) => {
+    const rawTomb = this.getRawImage(scene, 'raw_prop_tomb');
+    this.createCanvas(scene, 'landmark_tomb', 156, 156, (ctx, w, h) => {
+      if (rawTomb) {
+        this.drawContain(ctx, rawTomb, 4, 4, w - 8, h - 8);
+        return;
+      }
       const cx = w / 2;
-      const cy = h / 2;
-      const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 68);
-      glow.addColorStop(0, 'rgba(255, 232, 130, 0.72)');
-      glow.addColorStop(0.55, 'rgba(98, 234, 220, 0.28)');
-      glow.addColorStop(1, 'rgba(98, 234, 220, 0)');
+      const cy = h / 2 + 8;
+
+      // Radiant spirit-jade sword aura
+      const glow = ctx.createRadialGradient(cx, cy - 8, 10, cx, cy - 8, 72);
+      glow.addColorStop(0, 'rgba(255, 238, 148, 0.85)');
+      glow.addColorStop(0.5, 'rgba(82, 238, 220, 0.36)');
+      glow.addColorStop(1, 'rgba(82, 238, 220, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 8, 72, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#dad4c0';
-      ctx.strokeStyle = '#3d4f40';
-      ctx.lineWidth = 3;
+      // Ground shadow
+      ctx.fillStyle = 'rgba(16, 44, 28, 0.42)';
       ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4 + Math.PI / 8;
-        const px = cx + Math.cos(a) * 34;
-        const py = cy + Math.sin(a) * 34;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
+      ctx.ellipse(cx, cy + 20, 48, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2.5D carved octagonal stone altar base (side bevel + top surface)
+      const drawOctagon = (ox: number, oy: number, rx: number, ry: number) => {
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4 + Math.PI / 8;
+          const px = ox + Math.cos(a) * rx;
+          const py = oy + Math.sin(a) * ry;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      };
+
+      ctx.fillStyle = '#607368';
+      ctx.strokeStyle = '#1e2c24';
+      ctx.lineWidth = 3;
+      drawOctagon(cx, cy + 12, 44, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      const altarTop = ctx.createLinearGradient(cx - 34, cy - 12, cx + 34, cy + 16);
+      altarTop.addColorStop(0, '#efeadd');
+      altarTop.addColorStop(0.6, '#cfd3c0');
+      altarTop.addColorStop(1, '#99a89a');
+      ctx.fillStyle = altarTop;
+      drawOctagon(cx, cy + 3, 42, 20);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing cyan spirit rune ring on altar
+      ctx.strokeStyle = '#6ef7e8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 28, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Two flanking ancient stone swords planted at an angle
+      const drawMiniBlade = (bx: number, by: number, rot: number, len: number) => {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(rot);
+        ctx.fillStyle = '#c8d6dc';
+        ctx.strokeStyle = '#1c1816';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-2.5, -len, 5, len);
+        ctx.strokeRect(-2.5, -len, 5, len);
+        ctx.fillStyle = '#c99330';
+        ctx.fillRect(-8, -len + 4, 16, 4);
+        ctx.strokeRect(-8, -len + 4, 16, 4);
+        ctx.fillStyle = '#3d2a20';
+        ctx.fillRect(-2, -len - 7, 4, 11);
+        ctx.strokeRect(-2, -len - 7, 4, 11);
+        ctx.restore();
+      };
+      drawMiniBlade(cx - 18, cy + 2, -0.34, 30);
+      drawMiniBlade(cx + 19, cy + 3, 0.3, 28);
+
+      // Center Supreme Divine Blade planted upright in altar
+      const bladeGrad = ctx.createLinearGradient(cx - 6, cy - 52, cx + 6, cy + 4);
+      bladeGrad.addColorStop(0, '#ffffff');
+      bladeGrad.addColorStop(0.5, '#d2f8ff');
+      bladeGrad.addColorStop(1, '#68d5e8');
+      ctx.fillStyle = bladeGrad;
+      ctx.strokeStyle = '#1b1612';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 42);
+      ctx.lineTo(cx + 5, cy - 42);
+      ctx.lineTo(cx + 4, cy + 5);
+      ctx.lineTo(cx - 4, cy + 5);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#fff9d6';
-      ctx.strokeStyle = '#1b1612';
-      ctx.lineWidth = 2;
-      ctx.fillRect(cx - 3.5, cy - 28, 7, 38);
-      ctx.strokeRect(cx - 3.5, cy - 28, 7, 38);
-      ctx.fillStyle = '#f2b83a';
-      ctx.fillRect(cx - 13, cy - 8, 26, 6);
-      ctx.strokeRect(cx - 13, cy - 8, 26, 6);
-    });
-
-    this.createCanvas(scene, 'landmark_chest', 96, 96, (ctx, w, h) => {
-      const cx = w / 2;
-      const cy = h / 2;
-      const glow = ctx.createRadialGradient(cx, cy, 6, cx, cy, 44);
-      glow.addColorStop(0, 'rgba(255, 226, 112, 0.88)');
-      glow.addColorStop(0.65, 'rgba(255, 168, 60, 0.28)');
-      glow.addColorStop(1, 'rgba(255, 168, 60, 0)');
-      ctx.fillStyle = glow;
+      // Golden winged crossguard + hilt pointing skyward
+      const gGrad = ctx.createLinearGradient(cx - 18, cy - 44, cx + 18, cy - 36);
+      gGrad.addColorStop(0, '#c77d14');
+      gGrad.addColorStop(0.5, '#fff3a8');
+      gGrad.addColorStop(1, '#b86c0e');
+      ctx.fillStyle = gGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#a82328';
-      ctx.strokeStyle = '#ffd859';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(cx - 22, cy - 16, 44, 32, 7);
+      ctx.moveTo(cx - 18, cy - 38);
+      ctx.quadraticCurveTo(cx, cy - 48, cx + 18, cy - 38);
+      ctx.lineTo(cx + 12, cy - 33);
+      ctx.quadraticCurveTo(cx, cy - 38, cx - 12, cy - 33);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
+      ctx.fillStyle = '#332240';
+      ctx.fillRect(cx - 3.2, cy - 58, 6.4, 15);
+      ctx.strokeRect(cx - 3.2, cy - 58, 6.4, 15);
       ctx.fillStyle = '#ffd859';
-      ctx.fillRect(cx - 22, cy - 2, 44, 4);
       ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 60, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    const rawChest = this.getRawImage(scene, 'raw_prop_chest');
+    this.createCanvas(scene, 'landmark_chest', 112, 112, (ctx, w, h) => {
+      if (rawChest) {
+        this.drawContain(ctx, rawChest, 4, 4, w - 8, h - 8);
+        return;
+      }
+      const cx = w / 2;
+      const cy = h / 2 + 6;
+
+      // Radiant golden treasure aura
+      const glow = ctx.createRadialGradient(cx, cy - 4, 8, cx, cy - 4, 52);
+      glow.addColorStop(0, 'rgba(255, 234, 128, 0.92)');
+      glow.addColorStop(0.58, 'rgba(255, 168, 52, 0.36)');
+      glow.addColorStop(1, 'rgba(255, 168, 52, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4, 52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(20, 42, 22, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 20, 32, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2.5D Lacquered Crimson Chest Body
+      const bodyGrad = ctx.createLinearGradient(cx, cy - 6, cx, cy + 20);
+      bodyGrad.addColorStop(0, '#c4292e');
+      bodyGrad.addColorStop(1, '#6e1017');
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = '#240f0c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(cx - 26, cy - 4, 52, 24, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Domed Gold-Banded Lid
+      const lidGrad = ctx.createLinearGradient(cx, cy - 26, cx, cy - 2);
+      lidGrad.addColorStop(0, '#f25749');
+      lidGrad.addColorStop(0.5, '#bd2229');
+      lidGrad.addColorStop(1, '#7a1218');
+      ctx.fillStyle = lidGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, cy - 3);
+      ctx.quadraticCurveTo(cx - 26, cy - 24, cx, cy - 25);
+      ctx.quadraticCurveTo(cx + 26, cy - 24, cx + 28, cy - 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Ornate Golden Corner Straps & Lid Rim
+      const goldGrad = ctx.createLinearGradient(cx - 28, cy - 10, cx + 28, cy + 10);
+      goldGrad.addColorStop(0, '#d6901c');
+      goldGrad.addColorStop(0.5, '#fff3a8');
+      goldGrad.addColorStop(1, '#b87212');
+      ctx.fillStyle = goldGrad;
+      ctx.strokeStyle = '#3d2208';
+      ctx.lineWidth = 1.8;
+
+      // Vertical gold bands
+      ctx.fillRect(cx - 18, cy - 22, 6, 41);
+      ctx.strokeRect(cx - 18, cy - 22, 6, 41);
+      ctx.fillRect(cx + 12, cy - 22, 6, 41);
+      ctx.strokeRect(cx + 12, cy - 22, 6, 41);
+
+      // Horizontal lip band
+      ctx.fillRect(cx - 28, cy - 6, 56, 6);
+      ctx.strokeRect(cx - 28, cy - 6, 56, 6);
+
+      // Central Jade-Gold Lock Medallion
+      ctx.fillStyle = goldGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - 8, cy - 10, 16, 17, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#4af0d4';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 1.5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular glint sparkle
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx - 10, cy - 16, 2.5, 0, Math.PI * 2);
       ctx.fill();
     });
   }

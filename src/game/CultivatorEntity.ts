@@ -188,11 +188,11 @@ export class CultivatorEntity implements CombatantView {
       .setDepth(16)
       .setVisible(false);
 
-    // 2.5D upright Wulin hero avatar (160×180 high-detail art)
+    // 2.5D upright Wulin hero avatar (high-res painted Guoman sprite)
     const texKey = init.character
       ? getCultivatorTextureKey(init.character.id)
       : getCultivatorTextureKey(this.isBoss ? 'boss' : init.aiSkinId ?? 'ai_0');
-    this.baseBodyScale = this.isBoss ? 0.62 : 0.48;
+    this.baseBodyScale = this.isBoss ? 0.54 : 0.45;
     this.bodySprite = scene.add
       .image(this.x, this.y, texKey)
       .setDepth(14)

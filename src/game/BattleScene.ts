@@ -195,6 +195,32 @@ export class BattleScene extends Phaser.Scene {
     super('BattleScene');
   }
 
+  public preload(): void {
+    this.load.on('loaderror', () => {
+      // Gracefully fall back to procedural TextureBakery art if any sprite fails to load
+    });
+
+    const charSprites = [
+      'lin_qingxuan',
+      'su_hanyue',
+      'lei_zhenzi',
+      'chi_yuan',
+      'boss',
+      'ai_0',
+      'ai_1',
+      'ai_2',
+      'ai_3',
+    ];
+    for (const id of charSprites) {
+      this.load.image(`raw_char_${id}`, `./assets/sprites/char_${id}.webp`);
+    }
+
+    const weaponSprites = ['standard', 'saber', 'heavy', 'ice', 'fire', 'thunder', 'vampire'];
+    for (const el of weaponSprites) {
+      this.load.image(`raw_weapon_${el}`, `./assets/sprites/weapon_${el}.webp`);
+    }
+  }
+
   public create(): void {
     TextureBakery.bakeAll(this);
 
@@ -625,7 +651,7 @@ export class BattleScene extends Phaser.Scene {
     this.lobbyBody = this.add
       .image(0, -10, getCultivatorTextureKey(char.id))
       .setDepth(14)
-      .setScale(0.6);
+      .setScale(0.56);
 
     const specialEl: SwordElement = char.elementBonus?.element ?? 'saber';
     // 3-ring blooming radial chrysanthemum showcasing BOTH Sabers (刀) & Swords (剑) across tiers!
